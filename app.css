@@ -130,6 +130,7 @@ p.note{display:block}
 .mod{display:flex;flex-wrap:wrap;gap:0 6px;justify-content:end;align-items:center;font-size:14px;max-width:170px;text-align:end}.mod button{min-height:38px;padding:4px 14px}.mod .lnk{padding:4px}
 .who{display:flex;flex-wrap:wrap;gap:12px 20px}.who span{display:flex;gap:8px;align-items:center}
 .casting{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.casting legend{font-weight:600;font-size:15px;padding:0 0 6px}
+.usa{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.usa legend{font-weight:600;font-size:15px;padding:0 0 6px}
 .casting label{border-radius:18px;padding:4px;background:var(--soft);cursor:pointer;display:grid;place-items:center;border:3px solid transparent;position:relative}.casting input{position:absolute;opacity:0;width:1px;min-height:0;height:1px;padding:0}
 .casting .car{width:100%;height:auto;aspect-ratio:1;border-radius:12px;transition:transform .3s var(--reb)}.casting label:hover .car,.casting :checked+.car{transform:scale(.92)}.casting label:has(:checked){border-color:var(--acc);background:var(--sup)}.casting label:has(:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
 
