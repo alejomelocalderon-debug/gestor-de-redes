@@ -87,7 +87,7 @@ const guardaLocal=()=>store.set('datos',{...Object.fromEntries(COLS.map(k=>[k,Ob
 async function anota(b,n,f){const id=`${b.id}__${n}`,k=iso(new Date()).replaceAll('-',''),days={...S.hist[id],[k]:{...S.hist[id]?.[k],f}};if(mt)await motor('put',{col:'hist',id,data:{days}});gen++;S.hist={...S.hist,[id]:days};if(!mt)guardaLocal();paint()}
 const save=async(col,id,data,x)=>{id=id||crypto.randomUUID();if(mt)await motor('put',{col,id,data,...x});put1(col,id,data);return id};
 const erase=async(col,id)=>{if(mt)await motor('del',{col,id});put1(col,id,null)};
-async function sync(){if(!mt)return absorb(local());const g=gen,d=await motor('load');if(g===gen)absorb(d)}
+async function sync(){if(!mt)return absorb(local());const g=gen,d=await motor('load');if(g===gen){absorb(d);store.set('copia',{u:mt.url,d})}}
 const strip=({id,prev,...o})=>JSON.parse(JSON.stringify(o));
 const why=e=>e?.message||'Algo falló. Inténtalo otra vez.';
 const fail=e=>toast('No se guardó. '+why(e));
@@ -144,20 +144,19 @@ const ruta=()=>{const q=[['Crea tus perfiles','Uno por proyecto, con su foto y s
  return k<0?'':html`<div class="paso"><b>${k+1}<small>de 4</small></b><span><strong>${q[k][0]}</strong>${q[k][1]}</span>${q[k][3]}</div>`};
 const letras=t=>{let i=0;return html`<h1 aria-label="${t}">${t.split(' ').map(w=>html`<i aria-hidden="true" style="--i:${i++}">${w}</i> `)}</h1>`};
 // tres mundos con los mismos perfiles: cada carga trae uno distinto al anterior
-const MUNDOS={revuelo:{h:'Publica y arma revuelo',s:'Cada foto es uno de tus proyectos. Tócala para entrar, o arrástralas para girarlas.'},orbita:{h:'¿A qué mundo vamos hoy?',s:'Cada planeta es uno de tus proyectos. Tócalo para viajar hasta él.'},parche:{h:'Tu parche ya está listo',s:'Cada muñeco es uno de tus proyectos. Tócalo para entrar.'}};
+const MUNDOS={revuelo:{h:'Publica y arma revuelo',s:'Toca una foto para entrar a ese proyecto.'},orbita:{h:'¿A qué mundo vamos hoy?',s:'Toca un planeta para entrar a ese proyecto.'},parche:{h:'Tu parche ya está listo',s:'Toca un muñeco para entrar a ese proyecto.'}};
 let mundo;function ponMundo(k){mundo=k;store.set('mundo',k);document.documentElement.dataset.mundo=k}
 {const o=Object.keys(MUNDOS).filter(k=>k!==store.get('mundo'));ponMundo(o[Math.random()*o.length|0])}
 const escenario=()=>{const b=brand(S.brand),l=b?[b]:S.brands,hoy=p=>p.when.slice(0,10)===nowIn(tzOf(brand(p.brandId))).slice(0,10),e=l.flatMap(espera).length,s7=l.flatMap(pronto).sort((x,y)=>x.when.localeCompare(y.when)),h=s7.filter(hoy).length;
  const t=b?b.name:e?(e===1?'Una publicación te espera':`${e} publicaciones te esperan`):h?(h===1?'Hoy sale una publicación':`Hoy salen ${h} publicaciones`):MUNDOS[mundo].h;
  const d=b?dice(b).slice(b.name.length+2):l.length?MUNDOS[mundo].s:'Crea un perfil por cada proyecto, ponle su foto y conecta sus redes.';
- const s=b?medidas(b).map(n=>{if(viva(b,n))loadEvo(b,n);return stats(b,n,30)}):[],f=sum(s.map(x=>x.f)),df=sum(s.map(x=>x.df)),F=l.length?foto(b||l[0]):Vida.TIPOS.globo.f,F2=foto(b||l[1]||l[0]||{id:'x'},b||l[0]?S.brands:[{id:'x'}]),F3=l[2]?foto(l[2]):b?F:Vida.TIPOS.gota.f;
- const ac=(i,k,t,d,f,at)=>html`<${new Raw(at)} style="--i:${i}"><span class="f" style="background-image:url(${f})">${ico(k)}</span><span>${t}<small>${d}</small></span></${new Raw(at.split(' ')[0])}>`;
+ const s=b?medidas(b).map(n=>{if(viva(b,n))loadEvo(b,n);return stats(b,n,30)}):[],f=sum(s.map(x=>x.f)),df=sum(s.map(x=>x.df));
  return html`<section class="hero ${b?'solo':''}" style="${b?`--r:${hex(b.color)}`:''}"><div class="izq">${b?html`<button class="volver" data-act="pick" data-id="*">Ver todos mis perfiles</button>`:''}${letras(t)}<p class="sub">${cap(d)}</p>
  ${b?html`<div class="datos">${f!=null?html`<div><b>${fmt(f)}</b>seguidores</div>${df!=null?html`<div><b>${signo(df)}</b>en 30 días</div>`:''}`:''}<a href="#marcas" class="susredes" aria-label="Redes de ${b.name}">${BASE.map(n=>html`<span class="${b.nets?.[n]||auto(b,n)?'':'no'}">${red(n)}</span>`)}</a></div>`:''}
- <div class="acc">${l.length?ac(0,'mas','Crear publicación','Foto, texto y listo',F,'button data-act="new"'):ac(0,'mas','Crear mi primer perfil','Nombre, foto y redes',F,'button data-act="brand"')}${ac(1,'calendario','Ver calendario','Todo lo que va a salir',F2,'a href="#calendario"')}${ac(2,'crecimiento','Ver cómo voy','Seguidores y lo que gustó',F3,'a href="#analitica"')}</div></div>
+ <div class="acc"><button data-act="${l.length?'new':'brand'}">${ico('mas')}${l.length?'Crear publicación':'Crear mi primer perfil'}</button></div></div>
  <div class="hueco"></div>
  <div class="galeria ${b?'':'abierta'}">${S.brands.map(figura)}</div>
- <div class="pronto">${s7.length?html`<h2>${h?(h===1?'Hoy sale 1':`Hoy salen ${h}`):'Lo próximo'}</h2><div class="cola">${s7.slice(0,3).map((p,i)=>html`<button class="sale" data-act="edit" data-id="${p.id}" style="--i:${i}"><i class="car" style="background-image:url(${p.files?.[0]?.type?.startsWith('image')&&S.pic[p.files[0].id]||foto(brand(p.brandId))})"></i>${red(p.nets?.[0])}<span><b>${p.title||p.text||'Sin texto'}</b></span><time>${hoy(p)?'':cap(fecha(day(p.when),{weekday:'short'}))+' '}${hora(p.when)}</time></button>`)}</div>`:ruta()}</div></section>`};
+ <div class="pronto">${s7.length?html`<h2>${h?(h===1?'Hoy sale 1':`Hoy salen ${h}`):'Lo próximo'}</h2><div class="cola">${s7.slice(0,3).map((p,i)=>html`<button class="sale" data-act="edit" data-id="${p.id}" style="--i:${i}"><i class="car" style="background-image:url(${p.files?.[0]?.type?.startsWith('image')&&S.pic[p.files[0].id]||foto(brand(p.brandId))})"></i>${red(p.nets?.[0])}<span><b>${p.title||p.text||'Sin texto'}</b></span><time>${hoy(p)?'':cap(fecha(day(p.when),{weekday:'short'}))+' '}${hora(p.when)}</time></button>`)}</div>`:l.length?ruta():''}</div></section>`};
 // piezas de analítica
 const viva=(b,n)=>!!(mt&&EV[n]&&b.auto?.includes(n));
 const medidas=b=>Object.keys(NETS).filter(n=>viva(b,n)||(b.nets?.[n]&&Object.keys(S.hist[`${b.id}__${n}`]||{}).length));
@@ -182,11 +181,10 @@ const V={
 resumen(){
  const bs=S.brand==='*'?S.brands:S.brands.filter(b=>b.id===S.brand),pend=mine(S.posts).filter(due),bad=mine(S.posts).filter(p=>p.status==='error');
  const rows=bs.flatMap(b=>medidas(b).map(n=>{if(viva(b,n))loadEvo(b,n);return{b,n,s:stats(b,n,30),k:`evo|${b.id}|${n}`}})),err=rows.map(r=>S.data[r.k]?.e).find(Boolean);
- return html`${escenario()}<div class="hoja">
+ return html`${escenario()}${pend.length||bad.length||rows.length||err?html`<div class="hoja">
  ${pend.length?html`<section class="aviso"><h2>Te toca publicar</h2><div class="list">${pend.map(p=>html`<div class="item"><div><p class="small muted">${dots(p.nets)}${brand(p.brandId)?.name} · ${hora(p.when)}</p><p class="clip">${p.text}</p></div><button class="pri" data-act="pub" data-id="${p.id}">Publicar</button></div>`)}</div></section>`:''}
  ${bad.length?html`<section><h2>No salieron completas</h2><div class="list">${bad.map(p=>html`<div class="item"><div><p class="clip">${p.title||p.text||'Sin texto'}</p>${Object.entries(p.errs||{}).map(([n,e])=>html`<p class="small err">${NETS[n]?.n}: ${e}</p>`)}</div><button data-act="edit" data-id="${p.id}">Revisar</button></div>`)}</div></section>`:''}
- <section><h2>Próximos siete días</h2><div class="cal week">${Array.from({length:7},(_,i)=>{const d=add(new Date(),i);return html`<div class="dow">${cap(fecha(d,{weekday:'short'}))}</div>`})}${Array.from({length:7},(_,i)=>dayCell(add(new Date(),i)))}</div>${agenda(new Date(),7)}</section>
- <section><h2>Tus redes en 30 días</h2>${err?errBox(err,'evo'):''}${rows.length?html`<table class="stack"><thead><tr><th>Cuenta<th class="num">Seguidores<th class="num">Cambio<th class="num">Vistas<th class="num">Interacciones</thead><tbody>${rows.map(({b,n,s,k})=>html`<tr><td><span class="cta">${red(n)}<b>${NETS[n].n}</b> <span class="muted">${b.name}</span></span></td>${S.busy[k]&&!s.ks.length?html`<td class="num muted" colspan="4">Cargando…</td>`:html`<td class="num" data-l="Seguidores">${fmt(s.f)}</td><td class="num" data-l="Cambio">${s.df==null?'sin dato':(s.df>0?'+':'')+fmt(s.df)}</td><td class="num" data-l="Vistas">${fmt(s.v)}</td><td class="num" data-l="Interacciones">${fmt(s.i)}</td>`}</tr>`)}</tbody></table>`:vacio(bs[0],'Aquí verás los números de las cuentas que conectes.',html`<a class="btn" href="#marcas">Conectar cuentas</a>`)}</section></div>`},
+ <section><h2>Tus redes en 30 días</h2>${err?errBox(err,'evo'):''}${rows.length?html`<table class="stack"><thead><tr><th>Cuenta<th class="num">Seguidores<th class="num">Cambio<th class="num">Vistas<th class="num">Interacciones</thead><tbody>${rows.map(({b,n,s,k})=>html`<tr><td><span class="cta">${red(n)}<b>${NETS[n].n}</b> <span class="muted">${b.name}</span></span></td>${S.busy[k]&&!s.ks.length?html`<td class="num muted" colspan="4">Cargando…</td>`:html`<td class="num" data-l="Seguidores">${fmt(s.f)}</td><td class="num" data-l="Cambio">${s.df==null?'sin dato':(s.df>0?'+':'')+fmt(s.df)}</td><td class="num" data-l="Vistas">${fmt(s.v)}</td><td class="num" data-l="Interacciones">${fmt(s.i)}</td>`}</tr>`)}</tbody></table>`:''}</section></div>`:''}`},
 
 calendario(){
  const c=S.cur,wk=S.mode==='semana',a=wk?monday(c):monday(new Date(c.getFullYear(),c.getMonth(),1)),last=new Date(c.getFullYear(),c.getMonth()+1,0),n=wk?7:Math.ceil(((last-a)/864e5+1)/7)*7;
@@ -305,7 +303,7 @@ function paint(force){
  const a=document.activeElement;
  if(!force&&a&&$('#main').contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){wait=true;return}wait=false;
  redesOtras();if(S.ready&&S.brand!=='*'&&!brand(S.brand))S.brand='*';tint();const sel=$('#brands'),o=html`<button data-act="pick" data-id="*" aria-pressed="${S.brand==='*'}"><i class="car todos">${S.brands.length||0}</i><span>Todos</span></button>${S.brands.map(b=>html`<button data-act="pick" data-id="${b.id}" aria-pressed="${b.id===S.brand}">${cara(b)}<span>${b.name}</span></button>`)}`.s;if(sel.dataset.o!==o){const ff=sel.contains(document.activeElement)&&document.activeElement.dataset.id;sel.innerHTML=o;sel.dataset.o=o;if(ff)$$('button',sel).find(x=>x.dataset.id===ff)?.focus()}
- const nv=$('#nav'),en=([k,t])=>`<a href="#${k}" ${k===S.view?'aria-current="page"':''}>${Vida.ICO[k]}<span>${t}</span></a>`;if(nv.dataset.v!==S.view){nv.dataset.v=S.view;nv.innerHTML=VIEWS.slice(0,4).map(en).join('')+`<details class="${VIEWS.findIndex(x=>x[0]===S.view)>3?'on':''}"><summary>${Vida.ICO.marcas}<span>Más</span></summary><div>${VIEWS.slice(4).map(en).join('')}</div></details>`}
+ const nv=$('#nav'),en=([k,t])=>`<a href="#${k}" ${k===S.view?'aria-current="page"':''}>${Vida.ICO[k]}<span>${t}</span></a>`;if(nv.dataset.v!==S.view){nv.dataset.v=S.view;nv.innerHTML=VIEWS.slice(0,4).map(en).join('')+`<details class="${VIEWS.findIndex(x=>x[0]===S.view)>3?'on':''}"><summary>${Vida.ICO.marcas}<span>Más</span></summary><div>${VIEWS.slice(4).map(en).join('')}<button data-act="tema">${Vida.ICO.tema}<span>${oscuro()?'Modo claro':'Modo oscuro'}</span></button></div></details>`}
  document.body.dataset.v=S.view;
  if(!S.ready){$('#main').innerHTML=S.loadErr?html`<h1>No pude abrir tus datos</h1><p class="note err">${S.loadErr}</p>`.s:html`<p class="muted">${S.late?'Tus datos están tardando más de lo normal. Sigo intentando.':'Abriendo tu gestor…'}</p>`.s;return}
  const keepV={};for(const id of['pGoal','pNum','pDays'])if($('#'+id))keepV[id]=$('#'+id).value;
@@ -315,8 +313,11 @@ function paint(force){
  if(f){const x=f.i?$('#'+CSS.escape(f.i)):$$('#main [data-act]').find(e=>e.dataset.act===f.act&&e.dataset.id===f.id&&e.dataset.n===f.n&&e.dataset.m===f.m);x?.focus({preventScroll:true})}
  chart()}
 // fotos en 3D: la página funciona igual si el navegador no puede mostrarlas
-let R3;
-function escena(){if(R3===undefined)try{R3=Revuelo.monta($('#escena'),p=>p.id?setBrand(p.id):brandDlg(),mundo)}catch{R3=null;document.documentElement.classList.add('sin3d')}if(!R3)return;
+// el 3D pesa: se pide cuando la página ya se ve, y solo si se abre el inicio
+let R3,pide;
+function trae3d(){pide=new Promise((si,no)=>{const x=document.createElement('script');x.src='revuelo.js';x.onload=si;x.onerror=no;document.head.append(x)}).then(()=>{R3=Revuelo.monta($('#escena'),p=>p.id?setBrand(p.id):brandDlg(),mundo,()=>document.documentElement.classList.add('con3d'))}).catch(()=>{R3=null;document.documentElement.classList.add('sin3d')}).then(escena)}
+const libre=f=>(window.requestIdleCallback||(g=>setTimeout(g,200)))(f,{timeout:900});
+function escena(){if(R3===undefined){if(!pide&&S.view==='resumen'){pide=1;requestAnimationFrame(()=>setTimeout(()=>libre(trae3d)))}return}if(!R3)return;
  const rp=Vida.reparto(S.brands),mas={mas:1,n:'Nuevo perfil',c:'#2a0140'},CC=['#7a4dff','#ff4a94','#13b0ff','#ff8a2b','#00b894','#ffb800','#e23fd0','#2f6bff'];
  R3.pon(S.brands.length?[...S.brands.map(b=>({id:b.id,n:b.name,c:hex(b.color),foto:foto(b),tipo:rp[b.id]})),mas]:[...['fantasma','estrella','flor','camara','camion','globo','libro','actor'].map((k,i)=>({c:CC[i],tipo:k,foto:Vida.TIPOS[k].f})),mas],S.brand);R3.lugar($('.hueco'),S.view==='resumen')}
 $('#main').addEventListener('focusout',()=>setTimeout(()=>wait&&paint(),0));
@@ -499,14 +500,14 @@ const copyLate=p=>{if(window.ClipboardItem&&navigator.clipboard?.write)return na
 const X={cpT(d){copy(d.t)},cpAsk(){copy($('#askT').textContent)},pv(d){S.pv=d.n;read();$('#pv').innerHTML=preview().s},
  cpMotor(){copyLate(gsCode())},cpPerm(){copyLate(fetch('motor-permisos.json').then(r=>r.text()))},
  pairLink(){copy(RED+'#motor='+b64(mt));toast('Enlace copiado. Da acceso total a tu gestor: envíatelo solo a ti.')},
- unpair(d,b){if(b.dataset.sure){mt=null;info_=null;store.set('motor',null);sync().then(()=>paint(true))}else{b.dataset.sure=1;b.textContent='Confirmar. Tus datos siguen en Google'}},
+ unpair(d,b){if(b.dataset.sure){mt=null;info_=null;store.set('motor',null);store.set('copia',null);sync().then(()=>paint(true))}else{b.dataset.sure=1;b.textContent='Confirmar. Tus datos siguen en Google'}},
  bufKey(){bufDlg()},
  async canal(d,b){b.disabled=true;try{await setNets(d.id,await motor('canal',{b:d.id,net:d.net,ch:d.ch}));close();toast('Red conectada');festeja(brand(d.id))}catch(e){b.disabled=false;msg(why(e),1)}},
  async link(d){if(!mt){location.hash='conectar';return}if(d.net==='twitter'){if(!(info_?.v>=3))await hola();if(!(info_?.v>=3))return toast('Falta actualizar tu motor para conectar X.');if(!info_.apps?.some(a=>a.n==='buffer'))return bufDlg(d.id,d.net);try{return canalDlg(d.id,d.net,(await motor('canales')).canales)}catch(e){return toast(why(e))}}if(APP[d.net]==='meta'){try{return pagesDlg(d.id,(await motor('pages')).pages)}catch{}}login(d.net,d.id)},login(d){login(d.net,d.id)},
  async choose(d,b){b.disabled=true;try{await setNets(d.id,await motor('choose',{b:d.id,page:d.p}));close();toast('Red conectada');festeja(brand(d.id))}catch(e){b.disabled=false;msg(why(e),1)}},
  async unlink(d,b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent=APP[d.net]==='meta'?'Confirmar (Instagram y Facebook)':'Confirmar';return}try{await motor('unlink',{b:d.id,net:APP[d.net]});const o=strip(brand(d.id)),g=Object.keys(APP).filter(n=>APP[n]===APP[d.net]);o.auto=o.auto.filter(n=>!g.includes(n));g.forEach(n=>delete o.on?.[n]);await save('brands',d.id,o);toast('Desconectada')}catch(e){toast(why(e))}},
  async seedOk(d,b){b.disabled=true;try{for(const x of S.seed){const{id,...o}=x;if(!brand(id))await save('brands',id,{color:'#7a1fe0',about:'',nets:{},auto:[],tz:'America/Bogota',created:Date.now(),...o})}close();toast('Perfiles agregados');festeja()}catch(e){fail(e);b.disabled=false}},
- async motorOk(d,b){b.disabled=true;try{await pair(S.nm);close();toast('Conectado')}catch(e){msg(why(e),1);b.disabled=false}}};
+ tema(){store.set('tema',oscuro()?'light':'dark');tema()},async motorOk(d,b){b.disabled=true;try{await pair(S.nm);close();toast('Conectado')}catch(e){msg(why(e),1);b.disabled=false}}};
 
 /* ---------- descargas ---------- */
 function dlSave(filename,data){const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
@@ -552,9 +553,9 @@ M.addEventListener('drop',async e=>{const d=e.target.closest('.day'),p=post(drag
 const route=()=>{const h=location.hash.slice(1);S.view=V[h]?h:'resumen';entra=true;paint(true);scrollTo(0,0)};
 addEventListener('hashchange',route);
 const oscuro=()=>(store.get('tema')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark';
-const tema=()=>{const t=store.get('tema');if(t)document.documentElement.dataset.theme=t;$('#tema').title=$('#tema span').textContent=oscuro()?'Modo claro':'Modo oscuro'};
+const tema=()=>{const t=store.get('tema');if(t)document.documentElement.dataset.theme=t;const e=$('#nav [data-act=tema] span');if(e)e.textContent=oscuro()?'Modo claro':'Modo oscuro'};
 $('#mundo').addEventListener('click',()=>{const l=Object.keys(MUNDOS);ponMundo(l[(l.indexOf(mundo)+1)%l.length]);R3?.cambia(mundo);if(S.view==='resumen'){entra=true;paint(true)}});
-$('#tema').addEventListener('click',()=>{store.set('tema',oscuro()?'light':'dark');tema()});tema();
+tema();
 document.addEventListener('click',e=>{const m=$('#nav details');if(m?.open&&!e.target.closest('#nav summary'))m.open=false});addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#nav details'))$('#nav details').open=false});
 
 /* ---------- arranque ---------- */
@@ -568,7 +569,8 @@ function gift(){const m=location.hash.match(/^#(perfiles|motor)=([\w-]+)$/);if(!
 addEventListener('hashchange',gift);
 async function start(){
  if(!/^#(perfiles|motor)=/.test(location.hash))route();else paint(true);const t=setTimeout(()=>{S.late=true;paint()},10000);
- try{await sync()}catch(e){S.loadErr=why(e);clearTimeout(t);return paint(true)}clearTimeout(t);paint(true);gift();
+ const c=mt&&store.get('copia');if(c&&c.u===mt.url){absorb(c.d);paint(true)}
+ try{await sync()}catch(e){clearTimeout(t);if(!S.ready){S.loadErr=why(e);return paint(true)}toast('Estás viendo lo último que se guardó. '+why(e))}clearTimeout(t);paint(!c);gift();
  if(mt)await hola();await back();
  setInterval(()=>{if(document.hidden||D.open||drag)return;mt?sync().then(()=>paint(),()=>{}):S.view==='resumen'&&paint()},60000)}
 start();
