@@ -1,28 +1,33 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gestor de redes</title>
-<meta name="description" content="Planea, programa y mide las redes sociales de varios proyectos.">
+<title>Revuelo</title>
+<meta name="description" content="Planea, programa y mide las redes sociales de todos tus proyectos.">
+<meta name="theme-color" content="#2a0140">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="icono.svg">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@75..125,600..900&family=Onest:wght@400..700&display=swap">
+<link rel="preload" href="letras/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css"></head>
 <body>
+<canvas id="escena" aria-hidden="true"></canvas>
 <div id="app">
-<div id="side">
-  <p class="logo">Gestor de redes</p>
+<header id="side">
+  <a class="logo" href="#resumen"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M6 60C22 14 58 4 95 10 88 30 76 40 58 44 78 44 84 46 90 50 78 64 62 66 46 64 58 70 62 74 64 80 38 92 8 88 6 60z" fill="#fff04d"/><path d="M6 60C22 14 58 4 95 10 88 30 60 32 34 62z" fill="#fff"/><circle cx="24" cy="64" r="5.500" fill="#2a0140"/></svg>Revuelo</a>
+  <nav id="nav" aria-label="Secciones"></nav>
+  <button id="tema"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><span class="sr">Modo oscuro</span></button>
+  <button id="newPost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Crear</span></button>
+</header>
+<div id="barra">
   <div id="brands" role="group" aria-label="Perfil"></div>
   <button id="newBrand" data-act="brand"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nuevo perfil</span></button>
-  <nav id="nav" aria-label="Secciones"></nav>
-  <button id="tema"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><span>Modo oscuro</span></button>
-  <button id="newPost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nueva publicación</span></button>
 </div>
-<main id="main" tabindex="-1"><p class="muted">Abriendo tu gestor…</p></main>
+<main id="main" tabindex="-1"><p class="muted">Abriendo Revuelo…</p></main>
 </div>
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
 <div id="toast" role="status" aria-live="polite" popover="manual"></div>
 <script src="vida.js"></script>
+<script src="revuelo.js"></script>
 <script src="app.js"></script>
 </body></html>
