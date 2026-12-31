@@ -76,7 +76,7 @@ function ytToken_(b) {
 const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
 
 const API = {
-  hola: () => ({ v: 2, apps: ['meta', 'youtube', 'linkedin'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto') }),
+  hola: () => ({ v: 3, apps: ['meta', 'youtube', 'linkedin', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -89,7 +89,7 @@ const API = {
     d[q.col][id] = q.data; return id;
   }),
   puts: q => mut_(d => { q.l.forEach(x => { if (COLS.indexOf(x.col) >= 0 && !d[x.col][x.id]) d[x.col][x.id] = x.data; }); return true; }),
-  del: q => { const p = mut_(d => { const o = d[q.col][q.id]; delete d[q.col][q.id]; if (q.col === 'brands') ['meta', 'youtube', 'linkedin'].forEach(n => setP('tok:' + n + ':' + q.id, null)); return o; }); if (q.col === 'posts' && p) clean_(p); return true; },
+  del: q => { const p = mut_(d => { const o = d[q.col][q.id]; delete d[q.col][q.id]; if (q.col === 'brands') ['meta', 'youtube', 'linkedin', 'tiktok', 'twitter'].forEach(n => setP('tok:' + n + ':' + q.id, null)); return o; }); if (q.col === 'posts' && p) clean_(p); return true; },
   app: q => { if (!/^\S+$/.test(q.id) || !/^\S+$/.test(q.secret)) throw new Error('Pega el identificador y la clave secreta sin espacios.'); setP('app:' + q.net, { id: q.id, secret: q.secret, config: q.config || '' }); return true; },
   subir: () => ({ token: ScriptApp.getOAuthToken() }),
   ytoken: q => ytToken_(q.b),
@@ -133,7 +133,20 @@ const API = {
   cont: q => cont_(q.b, q.net),
   demo: q => demo_(q.b, q.net),
   rival: q => rival_(q.b, q.net, q.h),
-  ya: () => { revisar(); return true; }
+  ya: () => { revisar(); return true; },
+  // Buffer (plan gratis) publica en TikTok y X
+  buffer: q => {
+    if (!/^\S{20,}$/.test(q.key || '')) throw new Error('Pega la clave de Buffer completa y sin espacios.');
+    const o = bf_('query{account{organizations{id name}}}', {}, q.key).account.organizations[0];
+    if (!o) throw new Error('Esa cuenta de Buffer no tiene un espacio de trabajo.');
+    setP('app:buffer', { id: o.id, secret: q.key }); return API.canales();
+  },
+  canales: () => ({ canales: bf_('query($i:ChannelsInput!){channels(input:$i){id name displayName service isDisconnected isLocked}}', { i: { organizationId: key_('buffer').id } }).channels.filter(c => BUF.indexOf(c.service) >= 0).map(c => ({ id: c.id, net: c.service, n: c.displayName || c.name, ok: !c.isDisconnected && !c.isLocked })) }),
+  canal: q => {
+    const c = API.canales().canales.filter(x => x.id === q.ch && x.net === q.net)[0]; if (!c) throw new Error('Ese canal ya no está en tu Buffer.');
+    setP('tok:' + q.net + ':' + q.b, { ch: c.id }); const o = {}; o[q.net] = { n: c.n }; return o;
+  },
+  carpetas: () => { const d = read_(); return dirs_(d); }
 };
 
 /* ---------- mediciones ---------- */
@@ -248,7 +261,9 @@ function revisar() {
   try {
     const fin = Date.now() + 200000, posts = read_().posts;
     Object.keys(posts).filter(id => posts[id].status === 'programado' && posts[id].at <= Date.now()).sort((a, z) => posts[a].at - posts[z].at).forEach(id => { if (Date.now() < fin) one_(id, fin); });
+    if (Date.now() < fin) try { bandeja_(Date.now() + 120000); setP('bandeja:e', null); } catch (x) { setP('bandeja:e', String(x.message || x)); }
     if (Date.now() < fin) daily_();
+    if (Date.now() < fin) try { cifras_(); } catch (x) { setP('bandeja:e', 'Estadísticas: ' + String(x.message || x)); }
   } finally { setP('ocupado', null); }
 }
 const upd_ = (id, fn) => mut_(d => { const p = d.posts[id]; if (p) { ['done', 'job', 'errs'].forEach(k => p[k] = p[k] || {}); fn(p); } return p; });
@@ -270,7 +285,7 @@ function one_(id, fin) {
   p = upd_(id, x => { if (x.nets.every(n => x.done[n] || x.errs[n])) { x.status = Object.keys(x.errs).length ? 'error' : 'publicado'; x.up = Date.now(); } });
   if (p && p.status === 'publicado') clean_(p);
 }
-function clean_(p) { (p.files || []).forEach(f => { try { http_(DR + '/' + f.id, { method: 'delete', headers: mine_() }); } catch (x) { } }); }
+function clean_(p) { (p.files || []).concat(p.cover || []).forEach(f => { try { http_(DR + '/' + f.id, { method: 'delete', headers: mine_() }); } catch (x) { } }); }
 const text_ = (p, n) => (p.alt && p.alt[n]) || p.text || '';
 const isVid_ = f => /^video\//.test(f.type);
 const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
@@ -292,7 +307,7 @@ const PUB = {
     const vid = (f, o) => { const x = make(Object.assign({ upload_type: 'resumable' }, o)), b = file_(f.id); http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.getBytes().length) }, payload: b.getBytes() }); return x.id; };
     if (!c) {
       if (fs.length > 1) c = make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') }).id;
-      else if (isVid_(fs[0])) c = vid(fs[0], st ? { media_type: 'STORIES' } : { media_type: 'REELS', caption: cap });
+      else if (isVid_(fs[0])) c = vid(fs[0], st ? { media_type: 'STORIES' } : Object.assign({ media_type: 'REELS', caption: cap }, p.cover ? { cover_url: img(p.cover) } : {}));
       else c = make(Object.assign({ image_url: img(fs[0]) }, st ? { media_type: 'STORIES' } : { caption: cap })).id;
     }
     for (let i = 0; i < 6; i++) {
@@ -303,17 +318,208 @@ const PUB = {
     }
     return { wait: { c: c } };
   },
-  linkedin: p => {
-    const t = tok_('linkedin', p.brandId), H = { Authorization: 'Bearer ' + t.token, 'X-Restli-Protocol-Version': '2.0.0' }, me = 'urn:li:person:' + t.sub;
+  linkedin: (p, job) => {
+    const t = tok_('linkedin', p.brandId), H = { Authorization: 'Bearer ' + t.token, 'X-Restli-Protocol-Version': '2.0.0' }, me = 'urn:li:person:' + t.sub, vid = (p.files || []).some(isVid_);
     if (t.exp < Date.now()) throw new Error('El permiso de LinkedIn venció. Conéctalo otra vez.');
     const post = (u, b) => http_('https://api.linkedin.com/v2/' + u, { method: 'post', contentType: 'application/json', headers: H, payload: JSON.stringify(b) });
-    const media = (p.files || []).map(f => {
-      const v = post('assets?action=registerUpload', { registerUploadRequest: { recipes: ['urn:li:digitalmediaRecipe:feedshare-image'], owner: me, serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }).value;
-      http_(v.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl, { method: 'put', contentType: f.type, headers: { Authorization: H.Authorization }, payload: file_(f.id).getBytes(), raw: true });
-      return { status: 'READY', media: v.asset };
+    const as = job ? job.a : (p.files || []).map(f => {
+      const v = post('assets?action=registerUpload', { registerUploadRequest: { recipes: ['urn:li:digitalmediaRecipe:feedshare-' + (vid ? 'video' : 'image')], owner: me, serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }).value;
+      http_(v.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl, { method: 'put', contentType: vid ? 'application/octet-stream' : f.type, headers: { Authorization: H.Authorization }, payload: file_(f.id).getBytes(), raw: true });
+      return v.asset;
     });
-    const c = { shareCommentary: { text: text_(p, 'linkedin') }, shareMediaCategory: media.length ? 'IMAGE' : 'NONE' }; if (media.length) c.media = media;
+    // LinkedIn tarda en preparar un video: se espera a que esté listo antes de publicarlo
+    if (vid && !(job && job.n > 5)) {
+      const st = try_(() => http_('https://api.linkedin.com/v2/assets/' + as[0].split(':').pop(), { headers: H }).recipes[0].status, '');
+      if (/ERROR|INCOMPLETE/.test(st)) throw new Error('LinkedIn no pudo procesar el video.');
+      if (st !== 'AVAILABLE') return { wait: { a: as, n: ((job && job.n) || 0) + 1 } };
+    }
+    const c = { shareCommentary: { text: text_(p, 'linkedin') }, shareMediaCategory: as.length ? (vid ? 'VIDEO' : 'IMAGE') : 'NONE' }; if (as.length) c.media = as.map(a => ({ status: 'READY', media: a }));
     const r = post('ugcPosts', { author: me, lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': c }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } });
     return { u: 'https://www.linkedin.com/feed/update/' + r.id };
-  }
+  },
+  // sube el video por trozos y, si no alcanza el tiempo, sigue en la siguiente vuelta
+  youtube: (p, job) => {
+    const f = (p.files || []).filter(isVid_)[0], tk = ytToken_(p.brandId), au = { Authorization: 'Bearer ' + tk }, fin = Date.now() + 100000, T = 32 * 1048576;
+    if (!f) throw new Error('YouTube necesita un video.');
+    const n = +http_(DR + '/' + f.id + '?fields=size', { headers: mine_() }).size; let u = job && job.y, o = (job && job.o) || 0;
+    if (!u) u = head_(send_('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { method: 'post', contentType: 'application/json', headers: Object.assign({ 'X-Upload-Content-Type': f.type, 'X-Upload-Content-Length': String(n) }, au), payload: JSON.stringify({ snippet: { title: p.title, description: text_(p, 'youtube'), categoryId: '22' }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: !!(read_().brands[p.brandId] || {}).kids } }) }), 'location');
+    while (o < n) {
+      if (Date.now() > fin) return { wait: { y: u, o: o } };
+      const z = Math.min(o + T, n), b = http_(DR + '/' + f.id + '?alt=media', { headers: Object.assign({ Range: 'bytes=' + o + '-' + (z - 1) }, mine_()), raw: true }).getContent();
+      const r = send_(u, { method: 'put', contentType: f.type, headers: Object.assign({ 'Content-Range': 'bytes ' + o + '-' + (z - 1) + '/' + n }, au), payload: b }); o = z;
+      if (o === n) {
+        const id = JSON.parse(r.getContentText()).id;
+        if (p.cover) try_(() => http_('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=' + id, { method: 'post', contentType: p.cover.type, headers: au, payload: file_(p.cover.id).getBytes() }));
+        return { u: 'https://www.youtube.com/watch?v=' + id };
+      }
+    }
+  },
+  tiktok: (p, job) => buf_('tiktok', p, job),
+  twitter: (p, job) => buf_('twitter', p, job)
 };
+// envía sin seguir redirecciones: las subidas por trozos responden 308 cuando falta el resto
+function send_(url, o) {
+  const r = UrlFetchApp.fetch(url, Object.assign({ muteHttpExceptions: true, followRedirects: false }, o)), c = r.getResponseCode();
+  if (c >= 300 && c !== 308) { let m = ''; try { m = JSON.parse(r.getContentText()).error.message; } catch (x) { } throw new Error((m || 'La subida se detuvo con el código ' + c).slice(0, 300)); }
+  return r;
+}
+const head_ = (r, k) => { const h = r.getHeaders(); return h[Object.keys(h).filter(x => x.toLowerCase() === k)[0]]; };
+
+/* ---------- Buffer: TikTok y X ---------- */
+const BUF = ['tiktok', 'twitter'];
+function bf_(q, v, key) {
+  const j = http_('https://api.buffer.com', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + (key || key_('buffer').secret) }, payload: JSON.stringify({ query: q, variables: v }) });
+  if (j.errors && j.errors.length) throw new Error('Buffer: ' + String(j.errors[0].message).slice(0, 250));
+  return j.data;
+}
+function buf_(net, p, job) {
+  const ch = tok_(net, p.brandId).ch, k = key_('buffer'); job = job || {};
+  if (!job.p) {
+    const fs = p.files || [];
+    const a = job.a || fs.map((f, i) => {
+      const b = file_(f.id).getBytes(), m = { filename: 'archivo' + i + (isVid_(f) ? (/quicktime/.test(f.type) ? '.mov' : '.mp4') : /png/.test(f.type) ? '.png' : '.jpg'), organizationId: k.id };
+      return http_('https://uploads.buffer.com/uploads', { method: 'post', contentType: 'application/offset+octet-stream', headers: { Authorization: 'Bearer ' + k.secret, 'Tus-Resumable': '1.0.0', 'Upload-Length': String(b.length), 'Upload-Metadata': Object.keys(m).map(x => x + ' ' + Utilities.base64Encode(m[x])).join(',') }, payload: b }).id;
+    });
+    if (a.length) {
+      const l = bf_('query($i:AssetsInput!){assets(input:$i){edges{node{id status}}}}', { i: { organizationId: k.id, ids: a } }).assets.edges.map(e => e.node);
+      if (l.some(x => x.status === 'failed')) throw new Error('Buffer no pudo procesar el archivo.');
+      if (l.filter(x => x.status === 'ready').length < a.length) return { wait: { a: a } };
+    }
+    const r = bf_('mutation($i:CreatePostInput!){createPost(input:$i){... on PostActionSuccess{post{id}} ... on MutationError{message}}}', { i: { channelId: ch, text: text_(p, net), schedulingType: 'automatic', mode: 'shareNow', assets: a.map((id, i) => { const o = {}; o[isVid_(fs[i]) ? 'video' : 'image'] = { id: id }; return o; }) } }).createPost;
+    if (!r.post) throw new Error('Buffer: ' + (r.message || 'no aceptó la publicación.'));
+    return { wait: { p: r.post.id } };
+  }
+  const x = bf_('query($i:PostInput!){post(input:$i){status externalLink error{message}}}', { i: { id: job.p } }).post;
+  if (x.status === 'error') throw new Error((x.error && x.error.message) || 'Buffer no pudo publicarla.');
+  return x.status === 'sent' ? { u: x.externalLink || '' } : { wait: { p: job.p } };
+}
+
+/* ---------- bandeja: otros proyectos dejan su parrilla en una carpeta de Drive por perfil ---------- */
+const MAXT = { instagram: 2200, facebook: 63206, tiktok: 2200, youtube: 5000, linkedin: 3000, twitter: 280 };
+const FOL = 'application/vnd.google-apps.folder', TROZO = 262144;
+const mk_ = (o, body) => http_(body == null ? DR : DU + '?uploadType=multipart', body == null ? { method: 'post', contentType: 'application/json', headers: mine_(), payload: JSON.stringify(o) } : { method: 'post', contentType: 'multipart/related; boundary=zzgr', headers: mine_(), payload: '--zzgr\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(o) + '\r\n--zzgr\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + body + '\r\n--zzgr--' }).id;
+function dirs_(d) {
+  const m = getP('dirs') || {}, n = Object.keys(m).length;
+  if (!m._) m._ = mk_({ name: 'Gestor de redes: parrillas', mimeType: FOL });
+  Object.keys(d.brands).forEach(b => { if (!m[b]) m[b] = mk_({ name: d.brands[b].name, mimeType: FOL, parents: [m._] }); });
+  if (Object.keys(m).length !== n) setP('dirs', m);
+  return m;
+}
+function bandeja_(fin) {
+  let d = read_(); const m = dirs_(d), de = {}, ks = Object.keys(d.brands); ks.forEach(b => de[m[b]] = b);
+  const q = "mimeType='application/json' and trashed=false and name!='estado.json' and name!='estadisticas.json' and modifiedTime>'" + (getP('bandeja') || '2026-01-01T00:00:00Z') + "' and (" + ks.map(b => "'" + m[b] + "' in parents").join(' or ') + ')';
+  const l = ks.length ? http_(DR + '?' + qs_({ q: q, orderBy: 'modifiedTime', pageSize: 100, fields: 'files(id,name,parents,modifiedTime,size)' }), { headers: mine_() }).files || [] : [];
+  let ult = '';
+  for (let i = 0; i < l.length; i++) {
+    const j = l[i], b = de[(j.parents || [])[0]], v = (d.inbox || {})[j.id]; ult = j.modifiedTime;
+    if (!b || (v && v.v === j.modifiedTime)) continue;
+    if (Date.now() > fin) { ult = ''; break; }
+    let rec = { v: j.modifiedTime, b: b, n: j.name };
+    try { if (!pieza_(j, b, m[b], rec, fin)) { ult = ''; break; } } catch (x) { rec.e = String(x.message || x).slice(0, 300); setP('armando', null); }
+    mut_(e => { e.inbox = e.inbox || {}; e.inbox[j.id] = rec; });
+  }
+  // deja una hora de margen: Drive puede mostrar tarde un archivo
+  if (ult) setP('bandeja', new Date(new Date(ult).getTime() - 36e5).toISOString());
+  estado_(read_(), m);
+}
+function pieza_(j, b, dir, rec, fin) {
+  if (+j.size > 200000) throw new Error('La ficha es demasiado grande.');
+  let q; try { q = JSON.parse(file_(j.id).getDataAsString('UTF-8').replace(/^\ufeff/, '')); } catch (x) { throw new Error('La ficha no es un JSON válido.'); }
+  if (!q || typeof q !== 'object') throw new Error('La ficha no es un JSON válido.');
+  if (!/^[\w.-]{1,60}$/.test(q.id || '')) throw new Error('Falta un «id» de letras, números, puntos o guiones.');
+  rec.id = q.id;
+  const pid = 'in-' + b + '-' + q.id, d = read_(), old = d.posts[pid], B = d.brands[b], tz = B.tz || 'America/Bogota';
+  if (old && (old.status === 'publicado' || Object.keys(old.done || {}).length || Object.keys(old.job || {}).length)) throw new Error('Esa pieza ya salió o está saliendo: no se cambia. Usa otro id para una nueva.');
+  if (q.estado === 'cancelada') { if (old) { mut_(e => { delete e.posts[pid]; }); clean_(old); } return true; }
+  if (['aprobada', 'borrador'].indexOf(q.estado) < 0) throw new Error('El «estado» debe ser aprobada, borrador o cancelada.');
+  const R = q.redes || {}, nets = Object.keys(R), alt = {}, base = String(q.texto || '');
+  if (!nets.length) throw new Error('Falta indicar las redes.');
+  nets.forEach(n => {
+    if (!Object.prototype.hasOwnProperty.call(MAXT, n)) throw new Error('Red desconocida: ' + n + '.');
+    const t = R[n] && R[n].texto != null ? String(R[n].texto) : base; if (t !== base) alt[n] = t;
+    if (t.length > MAXT[n]) throw new Error('El texto de ' + n + ' pasa de ' + MAXT[n] + ' caracteres.');
+  });
+  const F = q.archivos || [], vid = F.filter(isV2_), title = String(q.titulo || ''), kind = q.formato || (vid.length ? 'REEL' : 'POST'), has = n => nets.indexOf(n) >= 0;
+  if (!Array.isArray(F) || F.length > 10) throw new Error('Los «archivos» deben ser una lista de hasta 10.');
+  if (['POST', 'REEL', 'STORY', 'VIDEO'].indexOf(kind) < 0) throw new Error('El «formato» debe ser POST, REEL, STORY o VIDEO.');
+  if (vid.length && F.length > 1) throw new Error('Un video va solo, sin más archivos. La imagen de portada va en «portada».');
+  if ((kind === 'REEL' || kind === 'VIDEO') && !vid.length) throw new Error('Ese formato necesita un video.');
+  if (kind === 'STORY' && (F.length !== 1 || nets.some(n => n !== 'instagram' && n !== 'facebook') || (vid.length && has('facebook')))) throw new Error('Una historia lleva un solo archivo y va a Instagram, o a Facebook si es imagen.');
+  if ((has('instagram') || has('tiktok')) && !F.length) throw new Error('Instagram y TikTok necesitan una imagen o un video.');
+  if (has('twitter') && F.length > 4) throw new Error('X acepta hasta 4 imágenes.');
+  if (has('youtube') && (!vid.length || !title || title.length > 100 || /[<>]/.test(title + (alt.youtube || base)))) throw new Error('YouTube necesita un video y un título de hasta 100 letras, sin los signos < y >.');
+  nets.forEach(n => { if (!F.length && !(alt[n] || base).trim()) throw new Error('Falta el texto para ' + n + '.'); });
+  const f = String(q.fecha || ''), mm = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(:\d\d)?(Z|[+-]\d\d:\d\d)?$/.exec(f); let at = null;
+  if (mm) at = mm[3] ? new Date(mm[1] + ':00' + mm[3]).getTime() : Utilities.parseDate(mm[1], tz, "yyyy-MM-dd'T'HH:mm").getTime();
+  else if (f || q.estado === 'aprobada') throw new Error('La «fecha» debe ser como 2027-01-15T18:00.');
+  if (at && q.estado === 'aprobada' && at < Date.now() - 18e5) throw new Error('La fecha ya pasó. No se publicó.');
+  // une las partes de cada archivo en uno solo, dentro de tu Drive
+  const all = F.concat(q.portada || []), w0 = getP('armando'), w = w0 && w0.j === j.id && w0.v === j.modifiedTime ? w0 : { j: j.id, v: j.modifiedTime, f: [] };
+  while (w.f.length < all.length) { const r = une_(all[w.f.length], dir, w, fin, vid.length && w.f.length === 0 && nets.every(n => n === 'youtube')); if (!r) return false; w.f.push(r); delete w.u; delete w.i; setP('armando', w); }
+  if (q.portada && !/^image\//.test(w.f[F.length].type)) throw new Error('La portada debe ser una imagen.');
+  const p = { brandId: b, nets: nets, kind: kind, text: base, alt: alt, title: title, notes: String(q.notas || ''), media: [], files: w.f.slice(0, F.length), when: at ? Utilities.formatDate(new Date(at), tz, "yyyy-MM-dd'T'HH:mm") : '', at: at, status: q.estado === 'aprobada' ? 'programado' : 'borrador', src: q.id, up: Date.now(), done: {}, job: {}, errs: {} };
+  if (q.portada) p.cover = w.f[F.length];
+  let tarde = false;
+  mut_(e => { const o = e.posts[pid]; if (o && (Object.keys(o.done || {}).length || Object.keys(o.job || {}).length)) tarde = true; else e.posts[pid] = p; });
+  setP('armando', null);
+  if (tarde) { clean_(p); throw new Error('Esa pieza ya salió o está saliendo: no se cambia.'); }
+  if (old) clean_(old);
+  return true;
+}
+const isV2_ = f => /^video\//.test((f || {}).tipo || '');
+function une_(f, dir, w, fin, grande) {
+  if (!f || !/^(image\/(jpeg|png)|video\/(mp4|quicktime))$/.test(f.tipo || '') || !Array.isArray(f.partes) || !f.partes.length || f.partes.some(x => !/^[\w-]{10,}$/.test(x))) throw new Error('Cada archivo necesita «nombre», «tipo» (image/jpeg, image/png, video/mp4 o video/quicktime) y sus «partes».');
+  const ms = f.partes.map(id => { let x; try { x = http_(DR + '/' + id + '?fields=size,parents,trashed', { headers: mine_() }); } catch (e) { throw new Error('No encontré una parte de «' + f.nombre + '».'); } if (x.trashed || (x.parents || []).indexOf(dir) < 0) throw new Error('Una parte de «' + f.nombre + '» no está en la carpeta de este perfil.'); return +x.size; });
+  const n = ms.reduce((a, z) => a + z, 0);
+  if (ms.slice(0, -1).some(x => x % TROZO)) throw new Error('Las partes de «' + f.nombre + '» deben medir 5 MB exactos (5242880), menos la última.');
+  if (n > 45e6 && !grande) throw new Error('«' + f.nombre + '» pasa de 45 MB. Solo una pieza que va únicamente a YouTube puede pesar más.');
+  if (!w.u) { w.u = head_(send_(DU + '?uploadType=resumable&fields=id,md5Checksum', { method: 'post', contentType: 'application/json', headers: Object.assign({ 'X-Upload-Content-Type': f.tipo, 'X-Upload-Content-Length': String(n) }, mine_()), payload: JSON.stringify({ name: 'Gestor de redes: ' + f.nombre }) }), 'location'); w.i = 0; }
+  for (let r; w.i < ms.length;) {
+    if (Date.now() > fin) { setP('armando', w); return null; }
+    const a = ms.slice(0, w.i).reduce((x, z) => x + z, 0);
+    r = send_(w.u, { method: 'put', contentType: f.tipo, headers: { 'Content-Range': 'bytes ' + a + '-' + (a + ms[w.i] - 1) + '/' + n }, payload: file_(f.partes[w.i]).getBytes() }); w.i++;
+    if (w.i === ms.length) {
+      const o = JSON.parse(r.getContentText());
+      if (f.md5 && String(f.md5).toLowerCase() !== o.md5Checksum) { clean_({ files: [{ id: o.id }] }); throw new Error('«' + f.nombre + '» llegó incompleto o dañado. Súbelo otra vez.'); }
+      return { id: o.id, name: String(f.nombre || 'archivo'), type: f.tipo, size: n };
+    }
+  }
+}
+const deja_ = (id, name, dir, s) => { if (!id) return mk_({ name: name, mimeType: 'application/json', parents: [dir] }, s); http_(DU + '/' + id + '?uploadType=media', { method: 'patch', contentType: 'application/json', headers: mine_(), payload: s }); return id; };
+// a qué horas está conectado el público de Instagram: promedio por día y hora, en la hora local del perfil
+function horas_(b, tz) {
+  const t = tok_('meta', b), now = Math.floor(Date.now() / 1000), H = {};
+  (gg_(t.ig + '/insights', t.token, { metric: 'online_followers', period: 'lifetime', since: now - 29 * 86400, until: now }).data[0] || { values: [] }).values.forEach(v => Object.keys(v.value || {}).forEach(h => {
+    // Instagram cuenta las horas del día en la zona de California, desde el inicio de cada día (end_time menos 24 h)
+    const x = new Date(new Date(v.end_time).getTime() - 864e5 + h * 36e5), k = Utilities.formatDate(x, tz, 'u') + ' ' + Utilities.formatDate(x, tz, 'HH'); (H[k] = H[k] || []).push(v.value[h]);
+  }));
+  return Object.keys(H).map(k => ({ dia: +k.split(' ')[0], hora: +k.split(' ')[1], seguidores: Math.round(H[k].reduce((a, z) => a + z, 0) / H[k].length) })).sort((a, z) => z.seguidores - a.seguidores);
+}
+// deja en la carpeta de cada perfil sus estadísticas, una vez al día y un perfil por vuelta
+function cifras_() {
+  const d = read_(), m = dirs_(d), h = getP('cifras') || {}, hoy = ymd_(Date.now());
+  const b = Object.keys(d.brands).filter(x => { const a = h[x] || {}, au = (d.brands[x].auto || []).join(); return au && (a.d !== hoy || a.n !== au); })[0]; if (!b) return;
+  const B = d.brands[b], tz = B.tz || 'America/Bogota', a = h[b] || {}, o = { perfil: B.name, dia: hoy, zona_horaria: tz, leyenda: 'por_dia: f seguidores, v vistas, r alcance, i interacciones, g seguidores ganados, p perdidos. dia: 1 lunes a 7 domingo. null: la red no entrega el dato.', redes: {}, competidores: [] };
+  a.d = hoy; a.n = (B.auto || []).join(); h[b] = a; setP('cifras', h);
+  (B.auto || []).filter(n => ['instagram', 'facebook', 'youtube'].indexOf(n) >= 0).forEach(n => {
+    const x = o.redes[n] = {}, D = ((d.hist[b + '__' + n] || {}).days) || {}; x.por_dia = {}; Object.keys(D).sort().slice(-60).forEach(k => x.por_dia[k] = D[k]);
+    try { x.publicaciones = cont_(b, n).map(p => { const q = new Date(p.d); return { fecha: Utilities.formatDate(q, tz, "yyyy-MM-dd'T'HH:mm"), dia: +Utilities.formatDate(q, tz, 'u'), tipo: p.k, texto: String(p.t).slice(0, 150), enlace: p.u, vistas: p.v, alcance: p.r, me_gusta: p.l, comentarios: p.c, guardados: p.s == null ? null : p.s, compartidos: p.sh == null ? null : p.sh, interacciones: p.i }; }); } catch (e) { x.error = String(e.message || e); }
+    x.publico = try_(() => demo_(b, n), null);
+    if (n === 'instagram') x.horas_del_publico = try_(() => horas_(b, tz), []);
+  });
+  Object.keys(d.rivals).forEach(k => { const r = d.rivals[k]; if (r.brandId === b) o.competidores.push({ nombre: r.name, redes: r.nets, seguidores_por_dia: r.days || {} }); });
+  a.id = deja_(a.id, 'estadisticas.json', m[b], JSON.stringify(o, null, 1)); setP('cifras', h);
+}
+// deja en cada carpeta un estado.json con lo que hay programado, publicado o rechazado
+function estado_(d, m) {
+  const h = getP('estados') || {}; let ch = false;
+  Object.keys(d.brands).forEach(b => {
+    const P = Object.keys(d.posts).map(k => d.posts[k]).filter(p => p.brandId === b && (p.at || p.up || 0) > Date.now() - 60 * 864e5).sort((a, z) => (a.at || 0) - (z.at || 0));
+    const I = d.inbox || {}, ok = d.brands[b].auto || [];
+    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? { estado: 'publicado', enlace: p.done[n].u || '' } : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
+    const s = JSON.stringify(o, null, 1), g = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)), a = h[b] || {};
+    if (a.g === g) return;
+    a.id = deja_(a.id, 'estado.json', m[b], s); a.g = g; h[b] = a; ch = true;
+  });
+  if (ch) setP('estados', h);
+}
