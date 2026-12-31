@@ -204,10 +204,13 @@ function cont_(b, net) {
   // prueba primero con todas las estadísticas y, si la red rechaza alguna, con menos
   const pide = (path, sets) => { let e; for (let i = 0; i < sets.length; i++) try { return gg_(path, t.token, { fields: sets[i], limit: 25 }).data || []; } catch (x) { e = x; } throw e; };
   if (net === 'facebook') {
-    const f = 'message,created_time,permalink_url,shares,likes.summary(true).limit(0),comments.summary(true).limit(0)', n = x => ((x || {}).summary || {}).total_count || 0;
-    return pide(t.page + '/published_posts', [f + ',attachments{media_type},insights.metric(post_media_view,post_total_media_view_unique)', f + ',attachments{media_type}', f]).map(p => {
-      const g = dato(p), a = ((((p.attachments || {}).data || [])[0]) || {}).media_type, l = n(p.likes), c = n(p.comments), sh = (p.shares || {}).count || 0;
-      return { k: { photo: 'Imagen', album: 'Carrusel', video: 'Video' }[a] || 'Publicación', d: p.created_time, t: p.message || '', u: p.permalink_url, v: g('post_media_view'), r: g('post_total_media_view_unique'), l: l, c: c, sh: sh, i: l + c + sh };
+    // los comentarios y las reacciones piden un permiso más (pages_read_user_content): sin él, los me gusta salen de las estadísticas
+    const f = 'message,created_time,permalink_url,shares,attachments{media_type}', y = ',likes.summary(true).limit(0),comments.summary(true).limit(0)', e = ',insights.metric(post_media_view,post_total_media_view_unique', w = ',post_reactions_by_type_total)';
+    const n = x => x && x.summary ? x.summary.total_count || 0 : null;
+    return pide(t.page + '/published_posts', [f + y + e + w, f + e + w, f + e + ')', f]).map(p => {
+      const g = dato(p), a = ((((p.attachments || {}).data || [])[0]) || {}).media_type, re = g('post_reactions_by_type_total'), c = n(p.comments), sh = (p.shares || {}).count || 0;
+      const l = n(p.likes) != null ? n(p.likes) : re ? Object.keys(re).reduce((x, k) => x + re[k], 0) : null;
+      return { k: { photo: 'Imagen', album: 'Carrusel', video: 'Video' }[a] || 'Publicación', d: p.created_time, t: p.message || '', u: p.permalink_url, v: g('post_media_view'), r: g('post_total_media_view_unique'), l: l, c: c, sh: sh, i: (l || 0) + (c || 0) + sh };
     });
   }
   const f = 'caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count';
