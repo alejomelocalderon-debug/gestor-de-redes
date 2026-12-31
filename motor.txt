@@ -76,7 +76,7 @@ function ytToken_(b) {
 const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
 
 const API = {
-  hola: () => ({ v: 4, apps: ['meta', 'youtube', 'linkedin', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
+  hola: () => ({ v: 5, apps: ['meta', 'youtube', 'linkedin', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -297,18 +297,40 @@ const text_ = (p, n) => (p.alt && p.alt[n]) || p.text || '';
 const isVid_ = f => /^video\//.test(f.type);
 const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
 
+const SIN_IA = { facebook: 'Facebook solo deja poner la etiqueta de IA en un REEL. Deja Facebook en otra ficha o publícala allí a mano.', historia: 'No hay forma confirmada de poner la etiqueta de IA en una historia. Publícala a mano.', linkedin: 'Desde aquí no se puede poner la etiqueta de IA en LinkedIn. Publícala allí a mano.', twitter: 'Desde aquí no se puede poner la etiqueta de IA en X. Publícala allí a mano.' };
+function reelfb_(t, f, texto, titulo, job) {
+  let id = job && job.v;
+  if (!id) {
+    const s = gp_(t.page + '/video_reels', t.token, { upload_phase: 'start' }), b = file_(f.id).getBytes(); id = s.video_id;
+    http_(s.upload_url, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.length) }, payload: b });
+    gp_(t.page + '/video_reels', t.token, Object.assign({ upload_phase: 'finish', video_id: id, video_state: 'PUBLISHED', description: texto, is_ai_generated: 'true' }, titulo ? { title: titulo } : {}));
+  }
+  for (let i = 0; i < 4; i++) {
+    const s = try_(() => gg_(id, t.token, { fields: 'status' }).status, null) || {};
+    if (s.video_status === 'error') throw new Error('Facebook no pudo procesar el reel. Debe ser vertical 9:16 y durar entre 3 y 90 segundos.');
+    if (s.video_status === 'ready' || (s.publishing_phase || {}).status === 'complete') return { u: 'https://www.facebook.com/reel/' + id };
+    Utilities.sleep(5000);
+  }
+  const n = ((job && job.n) || 0) + 1;
+  if (n > 12) throw new Error('Facebook lleva más de una hora procesando el reel. Mira en la página si salió antes de reintentar.');
+  return { wait: { v: id, n: n } };
+}
+
 const PUB = {
-  facebook: p => {
+  facebook: (p, job) => {
     const t = tok_('meta', p.brandId), fs = p.files || [], m = text_(p, 'facebook'), v = fs.filter(isVid_)[0]; let r;
     if (p.kind === 'STORY') { r = gp_(t.page + '/photo_stories', t.token, { photo_id: photo_(t, fs[0]) }); return { u: 'https://www.facebook.com/' + t.page }; }
+    // la etiqueta de contenido hecho con IA solo existe en los reels
+    if (p.ia) { if (!v || p.kind !== 'REEL') throw new Error(SIN_IA.facebook); return reelfb_(t, v, m, p.title, job); }
     if (v) r = gp_(t.page + '/videos', t.token, Object.assign({ description: m, source: file_(v.id) }, p.title ? { title: p.title } : {}));
     else { const o = { message: m }; fs.forEach((f, i) => o['attached_media[' + i + ']'] = JSON.stringify({ media_fbid: photo_(t, f) })); r = gp_(t.page + '/feed', t.token, o); }
     return { u: 'https://www.facebook.com/' + r.id };
   },
   instagram: (p, job) => {
+    if (p.ia && p.kind === 'STORY') throw new Error(SIN_IA.historia);
     const t = tok_('meta', p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let c = job && job.c;
     if (!t.ig) throw new Error('La página de Facebook no tiene un Instagram profesional vinculado.');
-    const make = o => gp_(t.ig + '/media', t.token, o);
+    const make = o => gp_(t.ig + '/media', t.token, p.ia && !o.is_carousel_item ? Object.assign({ is_ai_generated: 'true' }, o) : o);
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
     const img = f => gg_(photo_(t, f), t.token, { fields: 'images' }).images[0].source;
     const vid = (f, o) => { const x = make(Object.assign({ upload_type: 'resumable' }, o)), b = file_(f.id); http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.getBytes().length) }, payload: b.getBytes() }); return x.id; };
@@ -326,6 +348,7 @@ const PUB = {
     return { wait: { c: c } };
   },
   linkedin: (p, job) => {
+    if (p.ia) throw new Error(SIN_IA.linkedin);
     const t = tok_('linkedin', p.brandId), H = { Authorization: 'Bearer ' + t.token, 'X-Restli-Protocol-Version': '2.0.0' }, me = 'urn:li:person:' + t.sub, vid = (p.files || []).some(isVid_);
     if (t.exp < Date.now()) throw new Error('El permiso de LinkedIn venció. Conéctalo otra vez.');
     const post = (u, b) => http_('https://api.linkedin.com/v2/' + u, { method: 'post', contentType: 'application/json', headers: H, payload: JSON.stringify(b) });
@@ -349,7 +372,7 @@ const PUB = {
     const f = (p.files || []).filter(isVid_)[0], tk = ytToken_(p.brandId), au = { Authorization: 'Bearer ' + tk }, fin = Date.now() + 100000, T = 32 * 1048576;
     if (!f) throw new Error('YouTube necesita un video.');
     const n = +http_(DR + '/' + f.id + '?fields=size', { headers: mine_() }).size; let u = job && job.y, o = (job && job.o) || 0;
-    if (!u) u = head_(send_('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { method: 'post', contentType: 'application/json', headers: Object.assign({ 'X-Upload-Content-Type': f.type, 'X-Upload-Content-Length': String(n) }, au), payload: JSON.stringify({ snippet: { title: p.title, description: text_(p, 'youtube'), categoryId: '22' }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: !!(read_().brands[p.brandId] || {}).kids } }) }), 'location');
+    if (!u) u = head_(send_('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { method: 'post', contentType: 'application/json', headers: Object.assign({ 'X-Upload-Content-Type': f.type, 'X-Upload-Content-Length': String(n) }, au), payload: JSON.stringify({ snippet: { title: p.title, description: text_(p, 'youtube'), categoryId: '22' }, status: Object.assign({ privacyStatus: 'public', selfDeclaredMadeForKids: typeof p.kids === 'boolean' ? p.kids : !!(read_().brands[p.brandId] || {}).kids }, p.ia ? { containsSyntheticMedia: true } : {}) }) }), 'location');
     while (o < n) {
       if (Date.now() > fin) return { wait: { y: u, o: o } };
       const z = Math.min(o + T, n), b = http_(DR + '/' + f.id + '?alt=media', { headers: Object.assign({ Range: 'bytes=' + o + '-' + (z - 1) }, mine_()), raw: true }).getContent();
@@ -362,7 +385,7 @@ const PUB = {
     }
   },
   tiktok: (p, job) => tok_('tiktok', p.brandId).refresh ? borrador_(p, job) : buf_('tiktok', p, job),
-  twitter: (p, job) => buf_('twitter', p, job)
+  twitter: (p, job) => { if (p.ia) throw new Error(SIN_IA.twitter); return buf_('twitter', p, job); }
 };
 // envía sin seguir redirecciones: las subidas por trozos responden 308 cuando falta el resto
 function send_(url, o) {
@@ -501,6 +524,12 @@ function pieza_(j, b, dir, rec, fin) {
   if (has('twitter') && F.length > 4) throw new Error('X acepta hasta 4 imágenes.');
   if (has('youtube') && ((!vid.length && !sin) || !title || title.length > 100 || /[<>]/.test(title + (alt.youtube || base)))) throw new Error('YouTube necesita un video y un título de hasta 100 letras, sin los signos < y >.');
   nets.forEach(n => { if (!F.length && !(alt[n] || base).trim()) throw new Error('Falta el texto para ' + n + '.'); });
+  ['ia', 'para_ninos'].forEach(k => { if (q[k] != null && typeof q[k] !== 'boolean') throw new Error('«' + k + '» debe ser true o false, sin comillas.'); });
+  if (q.ia) {
+    if (kind === 'STORY') throw new Error(SIN_IA.historia);
+    if (has('facebook') && kind !== 'REEL') throw new Error(SIN_IA.facebook);
+    ['linkedin', 'twitter'].forEach(n => { if (has(n)) throw new Error(SIN_IA[n]); });
+  }
   const f = String(q.fecha || ''), mm = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(:\d\d)?(Z|[+-]\d\d:\d\d)?$/.exec(f); let at = null;
   if (mm) at = mm[3] ? new Date(mm[1] + ':00' + mm[3]).getTime() : Utilities.parseDate(mm[1], tz, "yyyy-MM-dd'T'HH:mm").getTime();
   else if (f || q.estado === 'aprobada') throw new Error('La «fecha» debe ser como 2027-01-15T18:00.');
@@ -511,6 +540,8 @@ function pieza_(j, b, dir, rec, fin) {
   if (q.portada && !/^image\//.test(w.f[F.length].type)) throw new Error('La portada debe ser una imagen.');
   const p = { brandId: b, nets: nets, kind: kind, text: base, alt: alt, title: title, notes: String(q.notas || ''), media: [], files: w.f.slice(0, F.length), when: at ? Utilities.formatDate(new Date(at), tz, "yyyy-MM-dd'T'HH:mm") : '', at: at, status: q.estado === 'aprobada' ? 'programado' : 'borrador', src: q.id, up: Date.now(), done: {}, job: {}, errs: {} };
   if (q.portada) p.cover = w.f[F.length];
+  if (q.ia) p.ia = true;
+  if (typeof q.para_ninos === 'boolean') p.kids = q.para_ninos;
   let tarde = false;
   mut_(e => { const o = e.posts[pid]; if (o && (Object.keys(o.done || {}).length || Object.keys(o.job || {}).length)) tarde = true; else e.posts[pid] = p; });
   setP('armando', null);
@@ -575,7 +606,7 @@ function estado_(d, m) {
   Object.keys(d.brands).forEach(b => {
     const P = Object.keys(d.posts).map(k => d.posts[k]).filter(p => p.brandId === b && (p.at || p.up || 0) > Date.now() - 60 * 864e5).sort((a, z) => (a.at || 0) - (z.at || 0));
     const I = d.inbox || {}, ok = d.brands[b].auto || [];
-    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? (p.done[n].b ? { estado: 'borrador en TikTok, falta publicarlo en la aplicación' } : { estado: 'publicado', enlace: p.done[n].u || '' }) : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
+    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; if (p.ia) x.ia = true; if (typeof p.kids === 'boolean') x.para_ninos = p.kids; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? (p.done[n].b ? { estado: 'borrador en TikTok, falta publicarlo en la aplicación' + (p.ia ? ' y activar allí la etiqueta de IA' : '') } : { estado: 'publicado', enlace: p.done[n].u || '' }) : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
     const s = JSON.stringify(o, null, 1), g = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)), a = h[b] || {};
     if (a.g === g) return;
     a.id = deja_(a.id, 'estado.json', m[b], s); a.g = g; h[b] = a; ch = true;
