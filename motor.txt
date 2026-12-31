@@ -76,7 +76,7 @@ function ytToken_(b) {
 const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
 
 const API = {
-  hola: () => ({ v: 3, apps: ['meta', 'youtube', 'linkedin', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
+  hola: () => ({ v: 4, apps: ['meta', 'youtube', 'linkedin', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -115,6 +115,13 @@ const API = {
       const exp = Date.now() + t.expires_in * 1000;
       setP('tok:linkedin:' + q.b, { token: t.access_token, sub: me.sub, exp: exp });
       return { linkedin: { n: me.name, exp: exp } };
+    }
+    if (q.net === 'tiktok') {
+      const t = ttk_({ grant_type: 'authorization_code', code: q.code, redirect_uri: q.redirect });
+      if (String(t.scope || '').indexOf('video.upload') < 0) throw new Error('Falta el permiso para enviar videos. Conecta TikTok otra vez y acéptalo.');
+      const u = tt_('user/info/?fields=open_id,display_name', t.access_token, null, 'get').user;
+      setP('tok:tiktok:' + q.b, { refresh: t.refresh_token, token: t.access_token, exp: Date.now() + t.expires_in * 1000 });
+      return { tiktok: { n: u.display_name } };
     }
     throw new Error('Red desconocida.');
   },
@@ -280,7 +287,7 @@ function one_(id, fin) {
       if (stop) return;
       try { r = PUB[n] ? PUB[n](p, j) : null; if (!r) throw new Error('Esta red se publica a mano.'); } catch (x) { err = String(x.message || x); }
     }
-    p = upd_(id, x => { delete x.job[n]; if (err) x.errs[n] = err; else if (r.wait) x.job[n] = r.wait; else x.done[n] = { u: r.u || '', at: Date.now() }; }) || p;
+    p = upd_(id, x => { delete x.job[n]; if (err) x.errs[n] = err; else if (r.wait) x.job[n] = r.wait; else x.done[n] = Object.assign({ u: r.u || '', at: Date.now() }, r.b ? { b: 1 } : {}); }) || p;
   });
   p = upd_(id, x => { if (x.nets.every(n => x.done[n] || x.errs[n])) { x.status = Object.keys(x.errs).length ? 'error' : 'publicado'; x.up = Date.now(); } });
   if (p && p.status === 'publicado') clean_(p);
@@ -354,7 +361,7 @@ const PUB = {
       }
     }
   },
-  tiktok: (p, job) => buf_('tiktok', p, job),
+  tiktok: (p, job) => tok_('tiktok', p.brandId).refresh ? borrador_(p, job) : buf_('tiktok', p, job),
   twitter: (p, job) => buf_('twitter', p, job)
 };
 // envía sin seguir redirecciones: las subidas por trozos responden 308 cuando falta el resto
@@ -364,6 +371,49 @@ function send_(url, o) {
   return r;
 }
 const head_ = (r, k) => { const h = r.getHeaders(); return h[Object.keys(h).filter(x => x.toLowerCase() === k)[0]]; };
+
+/* ---------- TikTok: deja el video como borrador en la aplicación de la persona ---------- */
+const TT = 'https://open.tiktokapis.com/v2/';
+const TTE = { spam_risk_too_many_pending_share: 'TikTok ya tiene 5 borradores sin publicar de esta cuenta. Publica o descarta alguno y vuelve a programarla.', scope_not_authorized: 'Falta el permiso para enviar videos. Conecta TikTok otra vez.', access_token_invalid: 'El permiso de TikTok venció. Conéctalo otra vez.', duration_check_failed: 'TikTok no acepta la duración de este video.', file_format_check_failed: 'TikTok no acepta el formato de este video. Usa MP4.', frame_rate_check_failed: 'TikTok no acepta los cuadros por segundo de este video.', picture_size_check_failed: 'TikTok no acepta el tamaño de imagen de este video.' };
+// TikTok siempre incluye «error», también cuando todo sale bien (código ok)
+function tt_(path, token, body, method) {
+  const r = UrlFetchApp.fetch(TT + path, Object.assign({ muteHttpExceptions: true, method: method || 'post', headers: { Authorization: 'Bearer ' + token } }, body ? { contentType: 'application/json; charset=UTF-8', payload: JSON.stringify(body) } : {}));
+  let j = {}; try { j = JSON.parse(r.getContentText()); } catch (x) { }
+  const e = j.error || {};
+  if (r.getResponseCode() >= 300 || (e.code && e.code !== 'ok')) throw new Error(TTE[e.code] || 'TikTok: ' + String(e.message || e.code || 'respondió con el código ' + r.getResponseCode()).slice(0, 250));
+  return j.data || {};
+}
+const ttk_ = o => { const k = key_('tiktok'); return form_(TT + 'oauth/token/', Object.assign({ client_key: k.id, client_secret: k.secret }, o)); };
+function ttToken_(b) {
+  const t = tok_('tiktok', b); if (t.exp > Date.now() + 6e5) return t.token;
+  // cada renovación puede cambiar el permiso largo: se guarda siempre el último
+  const n = ttk_({ grant_type: 'refresh_token', refresh_token: t.refresh });
+  setP('tok:tiktok:' + b, { refresh: n.refresh_token || t.refresh, token: n.access_token, exp: Date.now() + n.expires_in * 1000 });
+  return n.access_token;
+}
+function borrador_(p, job) {
+  const f = (p.files || []).filter(isVid_)[0], tk = ttToken_(p.brandId), fin = Date.now() + 100000, M = 10485760; job = job || {};
+  if (!f) throw new Error('A TikTok solo puedo enviarle videos. Las imágenes y los carruseles se suben desde TikTok.');
+  if (!job.l) {
+    const n = +http_(DR + '/' + f.id + '?fields=size', { headers: mine_() }).size, c = n < 2 * M ? n : M, k = Math.floor(n / c); let u = job.y, i = job.i || 0, id = job.t;
+    if (!u) { const r = tt_('post/publish/inbox/video/init/', tk, { source_info: { source: 'FILE_UPLOAD', video_size: n, chunk_size: c, total_chunk_count: k } }); u = r.upload_url; id = r.publish_id; }
+    // la última parte lleva también lo que sobra
+    for (; i < k; i++) {
+      if (Date.now() > fin) return { wait: { t: id, y: u, i: i } };
+      const o = i * c, z = i === k - 1 ? n : o + c, b = http_(DR + '/' + f.id + '?alt=media', { headers: Object.assign({ Range: 'bytes=' + o + '-' + (z - 1) }, mine_()), raw: true }).getContent();
+      send_(u, { method: 'put', contentType: f.type, headers: { 'Content-Range': 'bytes ' + o + '-' + (z - 1) + '/' + n }, payload: b });
+    }
+    job = { t: id, l: 1 };
+  }
+  for (let i = 0; i < 4; i++) {
+    const s = tt_('post/publish/status/fetch/', tk, { publish_id: job.t });
+    if (s.status === 'SEND_TO_USER_INBOX' || s.status === 'PUBLISH_COMPLETE') return { b: 1 };
+    if (s.status === 'FAILED') throw new Error(TTE[s.fail_reason] || 'TikTok no recibió el video: ' + (s.fail_reason || 'sin motivo') + '.');
+    Utilities.sleep(5000);
+  }
+  if (job.l > 12) throw new Error('TikTok lleva más de una hora procesando el video. Mira en tu bandeja de TikTok si llegó antes de reintentar.');
+  return { wait: { t: job.t, l: job.l + 1 } };
+}
 
 /* ---------- Buffer: TikTok y X ---------- */
 const BUF = ['tiktok', 'twitter'];
@@ -440,14 +490,16 @@ function pieza_(j, b, dir, rec, fin) {
     if (t.length > MAXT[n]) throw new Error('El texto de ' + n + ' pasa de ' + MAXT[n] + ' caracteres.');
   });
   const F = q.archivos || [], vid = F.filter(isV2_), title = String(q.titulo || ''), kind = q.formato || (vid.length ? 'REEL' : 'POST'), has = n => nets.indexOf(n) >= 0;
+  // un borrador puede entrar sin archivo, para ver la parrilla; al aprobarlo se exige completo
+  const sin = q.estado === 'borrador' && Array.isArray(F) && !F.length;
   if (!Array.isArray(F) || F.length > 10) throw new Error('Los «archivos» deben ser una lista de hasta 10.');
   if (['POST', 'REEL', 'STORY', 'VIDEO'].indexOf(kind) < 0) throw new Error('El «formato» debe ser POST, REEL, STORY o VIDEO.');
   if (vid.length && F.length > 1) throw new Error('Un video va solo, sin más archivos. La imagen de portada va en «portada».');
-  if ((kind === 'REEL' || kind === 'VIDEO') && !vid.length) throw new Error('Ese formato necesita un video.');
-  if (kind === 'STORY' && (F.length !== 1 || nets.some(n => n !== 'instagram' && n !== 'facebook') || (vid.length && has('facebook')))) throw new Error('Una historia lleva un solo archivo y va a Instagram, o a Facebook si es imagen.');
-  if ((has('instagram') || has('tiktok')) && !F.length) throw new Error('Instagram y TikTok necesitan una imagen o un video.');
+  if ((kind === 'REEL' || kind === 'VIDEO') && !vid.length && !sin) throw new Error('Ese formato necesita un video.');
+  if (kind === 'STORY' && ((F.length !== 1 && !sin) || nets.some(n => n !== 'instagram' && n !== 'facebook') || (vid.length && has('facebook')))) throw new Error('Una historia lleva un solo archivo y va a Instagram, o a Facebook si es imagen.');
+  if ((has('instagram') || has('tiktok')) && !F.length && !sin) throw new Error('Instagram y TikTok necesitan una imagen o un video.');
   if (has('twitter') && F.length > 4) throw new Error('X acepta hasta 4 imágenes.');
-  if (has('youtube') && (!vid.length || !title || title.length > 100 || /[<>]/.test(title + (alt.youtube || base)))) throw new Error('YouTube necesita un video y un título de hasta 100 letras, sin los signos < y >.');
+  if (has('youtube') && ((!vid.length && !sin) || !title || title.length > 100 || /[<>]/.test(title + (alt.youtube || base)))) throw new Error('YouTube necesita un video y un título de hasta 100 letras, sin los signos < y >.');
   nets.forEach(n => { if (!F.length && !(alt[n] || base).trim()) throw new Error('Falta el texto para ' + n + '.'); });
   const f = String(q.fecha || ''), mm = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(:\d\d)?(Z|[+-]\d\d:\d\d)?$/.exec(f); let at = null;
   if (mm) at = mm[3] ? new Date(mm[1] + ':00' + mm[3]).getTime() : Utilities.parseDate(mm[1], tz, "yyyy-MM-dd'T'HH:mm").getTime();
@@ -523,7 +575,7 @@ function estado_(d, m) {
   Object.keys(d.brands).forEach(b => {
     const P = Object.keys(d.posts).map(k => d.posts[k]).filter(p => p.brandId === b && (p.at || p.up || 0) > Date.now() - 60 * 864e5).sort((a, z) => (a.at || 0) - (z.at || 0));
     const I = d.inbox || {}, ok = d.brands[b].auto || [];
-    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? { estado: 'publicado', enlace: p.done[n].u || '' } : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
+    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? (p.done[n].b ? { estado: 'borrador en TikTok, falta publicarlo en la aplicación' } : { estado: 'publicado', enlace: p.done[n].u || '' }) : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
     const s = JSON.stringify(o, null, 1), g = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)), a = h[b] || {};
     if (a.g === g) return;
     a.id = deja_(a.id, 'estado.json', m[b], s); a.g = g; h[b] = a; ch = true;
