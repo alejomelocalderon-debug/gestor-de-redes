@@ -1,0 +1,438 @@
+'use strict';
+{
+/* ---------- utilidades ---------- */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+class Raw{constructor(s){this.s=s}toString(){return this.s}}
+const out=v=>v instanceof Raw?v.s:Array.isArray(v)?v.map(out).join(''):v===false||v==null?'':esc(v);
+// html`` escapa todo valor salvo otro html``
+const html=(p,...v)=>new Raw(p.map((s,i)=>s+(i<v.length?out(v[i]):'')).join(''));
+const fmt=n=>n==null?'sin dato':Math.abs(n)>=1e5?new Intl.NumberFormat('es-CO',{notation:'compact',maximumFractionDigits:1}).format(n):new Intl.NumberFormat('es-CO',{maximumFractionDigits:1}).format(n);
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const day=s=>{const[y,m,d]=s.slice(0,10).split('-').map(Number);return new Date(y,m-1,d)};
+const add=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const fecha=(d,o)=>new Intl.DateTimeFormat('es-CO',o).format(d);
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+const nowIn=tz=>new Intl.DateTimeFormat('sv-SE',{timeZone:tz,dateStyle:'short',timeStyle:'medium'}).format(new Date()).replace(' ','T').slice(0,16);
+const offset=(when,tz)=>{const base=new Date(when+':00Z');const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'longOffset'}).formatToParts(base).find(x=>x.type==='timeZoneName').value.replace('GMT','');return p||'+00:00'};
+const hora=w=>{const h=+w.slice(11,13);return `${h%12||12}:${w.slice(14,16)} ${h<12?'a. m.':'p. m.'}`};
+const safe=u=>/^https:\/\//i.test(u||'')?u:null;
+let tT;const toast=m=>{const t=$('#toast');t.textContent=m;try{t.hidePopover();t.showPopover()}catch{}t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),5000)};
+const store={get(k){try{return JSON.parse(localStorage.getItem('gr:'+k))}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('gr:'+k):localStorage.setItem('gr:'+k,JSON.stringify(v))}catch{}}};
+const copy=async t=>{try{await navigator.clipboard.writeText(t);toast('Texto copiado')}catch{toast('No se pudo copiar. Selecciona el texto y cópialo a mano.')}};
+
+/* ---------- catálogo ---------- */
+const NETS={
+ instagram:{n:'Instagram',c:'#d62976',max:2200,url:u=>`https://www.instagram.com/${u}/`,go:()=>'https://www.instagram.com/'},
+ facebook:{n:'Facebook',c:'#1877f2',max:63206,url:u=>`https://www.facebook.com/${u}`,go:()=>'https://business.facebook.com/latest/composer'},
+ tiktok:{n:'TikTok',c:'#00a7a0',max:2200,url:u=>`https://www.tiktok.com/@${u}`,go:()=>'https://www.tiktok.com/tiktokstudio/upload'},
+ youtube:{n:'YouTube',c:'#e52d27',max:5000,url:u=>/^UC[\w-]{20,}$/.test(u)?`https://www.youtube.com/channel/${u}`:`https://www.youtube.com/@${u}`,go:()=>'https://studio.youtube.com/'},
+ linkedin:{n:'LinkedIn',c:'#0a66c2',max:3000,url:u=>`https://www.linkedin.com/${/^(in|company)\//.test(u)?u:'company/'+u}`,go:()=>'https://www.linkedin.com/feed/?shareActive=true'},
+ twitter:{n:'X',c:'#7a7a7a',max:280,url:u=>`https://x.com/${u}`,go:t=>'https://x.com/intent/post?text='+encodeURIComponent(t)},
+ threads:{n:'Threads',c:'#a05a2c',max:500,url:u=>`https://www.threads.com/@${u}`,go:t=>'https://www.threads.com/intent/post?text='+encodeURIComponent(t)},
+ pinterest:{n:'Pinterest',c:'#bd081c',max:500,url:u=>`https://www.pinterest.com/${u}/`,go:()=>'https://www.pinterest.com/pin-creation-tool/'},
+ bluesky:{n:'Bluesky',c:'#3a9bff',max:300,url:u=>`https://bsky.app/profile/${u}`,go:t=>'https://bsky.app/intent/compose?text='+encodeURIComponent(t)}};
+const ST={idea:'Idea',borrador:'Borrador',listo:'Lista, la publico yo',programado:'Programada',error:'Falta algo',publicado:'Publicada'};
+const VIEWS=[['resumen','Resumen'],['calendario','Calendario'],['biblioteca','Ideas y textos'],['analitica','Analítica'],['competencia','Competencia'],['crecimiento','Crecimiento'],['marcas','Perfiles y redes'],['conectar','Conexiones']];
+// f seguidores, v vistas, r alcance, i interacciones
+const EV={instagram:'fvri',facebook:'f',youtube:'fv'};
+const ML={f:'Seguidores',v:'Vistas',r:'Alcance',i:'Interacciones',c:'Contenidos'};
+const RV=['instagram','youtube'],PUBL=['instagram','facebook','youtube','linkedin'];
+const APP={instagram:'meta',facebook:'meta',youtube:'youtube',linkedin:'linkedin'};
+const TZS=['America/Bogota','America/Mexico_City','America/Lima','America/Santiago','America/Argentina/Buenos_Aires','America/New_York','America/Los_Angeles','Europe/Madrid','UTC'];
+
+/* ---------- estado ---------- */
+let mt=store.get('motor'),info_=null;
+const S={view:'resumen',brand:store.get('marca')||'*',brands:[],posts:[],rivals:[],snips:[],hist:{},ready:false,loadErr:'',late:false,mode:store.get('modoCal')||'mes',cur:new Date(),net:null,range:30,metric:'f',data:{},busy:{},pic:{},plan:null,diag:null,q:'',st:''};
+const brand=id=>S.brands.find(b=>b.id===id);
+const cur=()=>brand(S.brand)||(S.brands.length===1?S.brands[0]:null);
+const mine=l=>S.brand==='*'?l:l.filter(x=>x.brandId===S.brand);
+const tzOf=b=>b?.tz||'America/Bogota';
+const netsOf=b=>Object.keys(NETS).filter(n=>b?.nets?.[n]);
+// un perfil sin usuarios guardados puede planear en cualquier red
+const pickable=b=>netsOf(b).length?netsOf(b):Object.keys(NETS);
+const auto=(b,n)=>!!(mt&&b?.auto?.includes(n));
+const dots=ns=>ns.map(n=>html`<span class="dot" style="background:${NETS[n]?.c}" title="${NETS[n]?.n}"></span>`);
+const textFor=(p,n)=>p.alt?.[n]||p.text||'';
+/* guardado: en el motor si está encendido, en este navegador mientras tanto */
+async function motor(a,d={},m=mt){if(!m)throw{message:'Primero enciende el motor en Conexiones.'};let r;
+ try{r=await(await fetch(m.url,{method:'POST',body:JSON.stringify({k:m.k,a,...d})})).json()}catch{throw{message:'No pude hablar con el motor. Revisa tu conexión y que esté implementado para «Cualquier usuario».'}}
+ if(!r.ok)throw{message:r.e};return r.v}
+const COLS=['brands','posts','rivals','snips'];
+const local=()=>store.get('datos')||{};
+function absorb(d){for(const c of COLS)S[c]=Object.entries(d[c]||{}).map(([id,x])=>({...x,id}));S.brands.sort((a,z)=>(a.created||0)-(z.created||0));S.hist=Object.fromEntries(Object.entries(d.hist||{}).map(([k,v])=>[k,v.days||{}]));S.ready=true}
+let gen=0;
+const put1=(c,id,data)=>{gen++;S[c]=S[c].filter(x=>x.id!==id);if(data)S[c].push({...data,id});if(c==='brands')S.brands.sort((a,z)=>(a.created||0)-(z.created||0));if(!mt)store.set('datos',Object.fromEntries(COLS.map(k=>[k,Object.fromEntries(S[k].map(x=>[x.id,strip(x)]))])));paint()};
+const save=async(col,id,data,x)=>{id=id||crypto.randomUUID();if(mt)await motor('put',{col,id,data,...x});put1(col,id,data);return id};
+const erase=async(col,id)=>{if(mt)await motor('del',{col,id});put1(col,id,null)};
+async function sync(){if(!mt)return absorb(local());const g=gen,d=await motor('load');if(g===gen)absorb(d)}
+const strip=({id,prev,...o})=>JSON.parse(JSON.stringify(o));
+const why=e=>e?.message||'Algo falló. Inténtalo otra vez.';
+const fail=e=>toast('No se guardó. '+why(e));
+
+/* ---------- mediciones ---------- */
+const num=v=>v==null||v===''||isNaN(v)?null:Number(v);
+const sum=a=>{const x=a.filter(v=>v!=null);return x.length?x.reduce((p,c)=>p+c,0):null};
+// carga con estado: S.data[key]={v}|{e}
+function load(key,fn){if(S.data[key]||S.busy[key])return;S.busy[key]=1;fn().then(v=>S.data[key]={v,at:Date.now()},e=>S.data[key]={e:why(e)}).finally(()=>{delete S.busy[key];paint()})}
+const refresh=pre=>{for(const k in S.data)if(k.startsWith(pre))delete S.data[k];paint()};
+const slug=s=>String(s).replace(/[^\w.-]/g,'_').slice(0,80);
+const loadEvo=(b,n)=>load(`evo|${b.id}|${n}`,()=>motor('evo',{b:b.id,net:n}));
+const series=(b,n)=>({...(S.hist[`${b.id}__${n}`]||{}),...(S.data[`evo|${b.id}|${n}`]?.v||{})});
+function stats(b,n,days){const all=series(b,n),min=iso(add(new Date(),-days+1)).replaceAll('-',''),ks=Object.keys(all).filter(k=>k>=min).sort(),f=ks.map(k=>all[k].f).filter(v=>v!=null),o={ks,all,f:f.length?f.at(-1):null,df:f.length>1?f.at(-1)-f[0]:null};for(const k of['v','r','i','c'])o[k]=sum(ks.map(d=>all[d][k]));return o}
+const parseD=s=>{s=String(s||'');if(/^\d{8}/.test(s))return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`+(s.length>=12?`T${s.slice(8,10)}:${s.slice(10,12)}`:'');return s.slice(0,16)};
+// fecha de la red a la hora local del perfil
+const toTz=(d,tz)=>new Intl.DateTimeFormat('sv-SE',{timeZone:tz,dateStyle:'short',timeStyle:'medium'}).format(new Date(String(d).replace(/\+0000$/,'Z'))).replace(' ','T').slice(0,16);
+const loadCont=(b,n)=>load(`cont|${b.id}|${n}`,async()=>{const min=iso(add(new Date(),-90));return(await motor('cont',{b:b.id,net:n})).map(x=>({...x,d:toTz(x.d,tzOf(b))})).filter(x=>x.d>=min).sort((a,z)=>z.d.localeCompare(a.d))});
+const loadRiv=(b,n)=>load(`riv|${b.id}|${n}`,async()=>Promise.all(S.rivals.filter(r=>r.brandId===b.id&&r.nets?.[n]).map(async r=>{try{const x=await motor('rival',{b:b.id,net:n,h:r.nets[n]});return{id:r.id,n:r.name,f:x.f,p:x.p,l:sum(x.posts.map(p=>p.l)),c:sum(x.posts.map(p=>p.c)),posts:x.posts.map(p=>({...p,o:r.name,d:toTz(p.d,tzOf(b))}))}}catch(e){return{id:r.id,n:r.name,e:why(e)}}})));
+// mejores horas según publicaciones reales: cada una pesa frente al promedio de su cuenta
+function best(b,n){const own=S.data[`cont|${b.id}|${n}`],riv=S.data[`riv|${b.id}|${n}`];if(!own||(RV.includes(n)&&!riv))return null;
+ const g=[(own.v||[]).map(x=>({d:x.d,i:x.i||0})),...(riv?.v||[]).map(r=>(r.posts||[]).map(p=>({d:p.d,i:(p.l||0)+(p.c||0)})))],h={};let N=0;
+ for(const l of g){const m=sum(l.map(x=>x.i))/l.length;if(!m)continue;for(const x of l){N++;const w=day(x.d).getDay()||7,H=+x.d.slice(11,13);for(const[o,k]of[[-1,.5],[0,1],[1,.5]]){const q=H+o;if(q<0||q>23)continue;h[w+'|'+q]=(h[w+'|'+q]||0)+x.i/m*k}}}
+ return{N,all:Object.entries(h).map(([k,v])=>({d:+k.split('|')[0],h:+k.split('|')[1],v}))}}
+const errBox=(e,pre)=>html`<p class="note err">${e} <button class="lnk" data-act="refresh" data-k="${pre}">Reintentar</button></p>`;
+
+/* ---------- vistas ---------- */
+const noBrand=()=>html`<div class="note"><p>Esta sección trabaja con un perfil a la vez. ${S.brands.length?'Elige uno en el menú.':'Todavía no hay perfiles.'}</p><div class="row">${S.brands.map(b=>html`<button data-act="pick" data-id="${b.id}">${b.name}</button>`)}<button class="lnk" data-act="brand">Agregar perfil</button></div></div>`;
+const head=(t,x)=>html`<div class="top"><h1>${t}</h1>${x}</div>`;
+const due=p=>p.status==='listo'&&p.when&&p.when<=nowIn(tzOf(brand(p.brandId)));
+const label=p=>due(p)?'Hora de publicar':ST[p.status];
+const postRow=p=>html`<div class="item"><div><p class="small muted">${dots(p.nets||[])}${brand(p.brandId)?.name||'Sin perfil'}${p.when?html` · ${cap(fecha(day(p.when),{weekday:'short',day:'numeric',month:'short'}))}, ${hora(p.when)}`:''} <span class="tag ${due(p)?'go':p.status==='error'?'err':''}">${label(p)}</span></p><p class="clip">${p.title||p.text||'Sin texto'}</p></div><button data-act="edit" data-id="${p.id}">Abrir</button></div>`;
+const movable=p=>!Object.keys(p.done||{}).length&&!['publicado','error'].includes(p.status);
+const thumb=f=>S.pic[f?.id]?html`<img src="${S.pic[f.id]}" alt="">`:'';
+const pill=p=>html`<button class="pill ${p.status==='borrador'?'draft':''}" style="--c:${brand(p.brandId)?.color||'#1d2bd8'}" data-act="edit" data-id="${p.id}" ${movable(p)?new Raw('draggable="true"'):''}><b>${hora(p.when)}</b> ${dots(p.nets||[])}<span>${p.title||p.text||'Sin texto'}</span></button>`;
+const dayPosts=d=>mine(S.posts).filter(p=>p.when?.startsWith(d)&&p.status!=='idea').sort((a,z)=>a.when.localeCompare(z.when));
+const dayCell=(d,m)=>{const k=iso(d);return html`<div class="day ${m!=null&&d.getMonth()!==m?'off':''} ${k===iso(new Date())?'today':''}" data-day="${k}"><button class="n" data-act="new" data-day="${k}" aria-label="Crear publicación el ${fecha(d,{day:'numeric',month:'long'})}">${d.getDate()}</button>${dayPosts(k).map(pill)}</div>`};
+const DOW=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+const monday=d=>add(d,-((d.getDay()+6)%7));
+const agenda=(a,n)=>{const l=Array.from({length:n},(_,i)=>add(a,i)).filter(d=>dayPosts(iso(d)).length||iso(d)===iso(new Date()));return html`<div class="agenda list">${l.length?l.map(d=>html`<div><div class="top"><h3>${cap(fecha(d,{weekday:'long',day:'numeric',month:'long'}))}</h3><button class="lnk" data-act="new" data-day="${iso(d)}">Agregar</button></div>${dayPosts(iso(d)).map(postRow)}</div>`):html`<p class="muted">No hay publicaciones en estas fechas.</p>`}</div>`};
+const grid=(a,n,m)=>html`<div class="cal ${n===7?'week':''}">${DOW.map(x=>html`<div class="dow">${x}</div>`)}${Array.from({length:n},(_,i)=>dayCell(add(a,i),m))}</div>${agenda(a,n)}`;
+
+const intro=()=>!S.brands.length?html`<section class="note"><h2>Empieza por tus perfiles</h2><p>Crea uno por proyecto. Cada uno lleva su color, sus redes y su calendario.</p><div class="row"><button class="pri" data-act="brand">Agregar perfil</button></div></section>`:!mt?html`<section class="note"><h2>Ya puedes planear. Falta conectar tus redes para publicar solo.</h2><p>Por ahora todo se guarda en este navegador. Al encender el motor en tu cuenta de Google se guarda allí y se publica a la hora que elijas.</p><div class="row"><a class="btn pri" href="#conectar">Conectar mis redes</a></div></section>`:'';
+const V={
+resumen(){
+ const bs=S.brand==='*'?S.brands:S.brands.filter(b=>b.id===S.brand),pend=mine(S.posts).filter(due),bad=mine(S.posts).filter(p=>p.status==='error');
+ const rows=bs.flatMap(b=>(b.auto||[]).filter(n=>mt&&EV[n]).map(n=>{loadEvo(b,n);return{b,n,s:stats(b,n,30),k:`evo|${b.id}|${n}`}})),err=rows.map(r=>S.data[r.k]?.e).find(Boolean);
+ return html`${head(cap(fecha(new Date(),{weekday:'long',day:'numeric',month:'long'})),html`<a href="#calendario">Ver el mes</a>`)}${intro()}
+ ${pend.length?html`<section><h2>Te toca publicar</h2><div class="list">${pend.map(p=>html`<div class="item"><div><p class="small muted">${dots(p.nets)}${brand(p.brandId)?.name} · ${hora(p.when)}</p><p class="clip">${p.text}</p></div><button class="pri" data-act="pub" data-id="${p.id}">Publicar</button></div>`)}</div></section>`:''}
+ ${bad.length?html`<section><h2>No salieron completas</h2><div class="list">${bad.map(p=>html`<div class="item"><div><p class="clip">${p.title||p.text||'Sin texto'}</p>${Object.entries(p.errs||{}).map(([n,e])=>html`<p class="small err">${NETS[n]?.n}: ${e}</p>`)}</div><button data-act="edit" data-id="${p.id}">Revisar</button></div>`)}</div></section>`:''}
+ <section><h2>Próximos siete días</h2><div class="cal week">${Array.from({length:7},(_,i)=>{const d=add(new Date(),i);return html`<div class="dow">${cap(fecha(d,{weekday:'short'}))}</div>`})}${Array.from({length:7},(_,i)=>dayCell(add(new Date(),i)))}</div>${agenda(new Date(),7)}</section>
+ <section><h2>Tus redes en 30 días</h2>${err?errBox(err,'evo'):''}${rows.length?html`<table class="stack"><thead><tr><th>Cuenta<th class="num">Seguidores<th class="num">Cambio<th class="num">Vistas<th class="num">Interacciones</thead><tbody>${rows.map(({b,n,s,k})=>html`<tr><td><span class="dot" style="background:${NETS[n].c}"></span><b>${NETS[n].n}</b> <span class="muted">${b.name}</span></td>${S.busy[k]&&!s.ks.length?html`<td class="num muted" colspan="4">Cargando…</td>`:html`<td class="num" data-l="Seguidores">${fmt(s.f)}</td><td class="num" data-l="Cambio">${s.df==null?'sin dato':(s.df>0?'+':'')+fmt(s.df)}</td><td class="num" data-l="Vistas">${fmt(s.v)}</td><td class="num" data-l="Interacciones">${fmt(s.i)}</td>`}</tr>`)}</tbody></table>`:html`<p class="muted">Aquí verás los números de las cuentas que conectes. <a href="#marcas">Conectar cuentas</a></p>`}</section>`},
+
+calendario(){
+ const c=S.cur,wk=S.mode==='semana',a=wk?monday(c):monday(new Date(c.getFullYear(),c.getMonth(),1)),last=new Date(c.getFullYear(),c.getMonth()+1,0),n=wk?7:Math.ceil(((last-a)/864e5+1)/7)*7;
+ return html`${head(cap(fecha(c,wk?{day:'numeric',month:'long',year:'numeric'}:{month:'long',year:'numeric'})),html`<div class="row"><button data-act="nav" data-n="-1" aria-label="Anterior">Anterior</button><button data-act="nav" data-n="0">Hoy</button><button data-act="nav" data-n="1" aria-label="Siguiente">Siguiente</button><button data-act="mode">${wk?'Ver mes':'Ver semana'}</button><button data-act="ics">Llevar a mi calendario</button></div>`)}
+ <section>${grid(a,n,wk?null:c.getMonth())}<p class="muted small">Toca un número para crear una publicación ese día. En computador puedes arrastrar una publicación a otro día.</p></section>`},
+
+biblioteca(){
+ const q=S.q.toLowerCase(),hit=x=>!q||JSON.stringify(x).toLowerCase().includes(q),ps=mine(S.posts).filter(p=>(S.st?p.status===S.st:p.status!=='publicado')&&hit(p)).sort((a,z)=>(z.up||0)-(a.up||0)),sn=(S.brand==='*'?S.snips:S.snips.filter(s=>!s.brandId||s.brandId===S.brand)).filter(hit);
+ return html`${head('Ideas y textos',html`<div class="row"><button data-act="new" data-st="idea">Nueva idea</button><button data-act="snip">Guardar un texto</button></div>`)}
+ <div class="row"><label class="sr" for="q">Buscar</label><input id="q" type="search" placeholder="Buscar" value="${S.q}"><label class="sr" for="fst">Estado</label><select id="fst"><option value="">Todo lo pendiente</option>${Object.entries(ST).map(([k,v])=>html`<option value="${k}" ${S.st===k?new Raw('selected'):''}>${v}</option>`)}</select></div>
+ <div class="two"><section><h2>Publicaciones</h2><div class="list" id="libP">${ps.length?ps.map(postRow):html`<p class="muted">No hay nada aquí todavía. Guarda una idea o arma un plan en <a href="#crecimiento">Crecimiento</a>.</p>`}</div></section>
+ <section><h2>Hashtags y respuestas</h2><div class="list">${sn.length?sn.map(s=>html`<div><div class="top"><h3>${s.title}</h3><span><button class="lnk" data-act="cp" data-id="${s.id}">Copiar</button><button class="lnk" data-act="snip" data-id="${s.id}">Editar</button></span></div><p class="clip small">${s.text}</p></div>`):html`<p class="muted">Guarda grupos de hashtags, llamados a la acción o respuestas que repites.</p>`}</div></section></div>`},
+
+analitica(){
+ const b=cur();if(!b)return html`${head('Analítica')}${noBrand()}`;
+ const ns=(b.auto||[]).filter(n=>mt&&EV[n]);if(!ns.length)return html`${head('Analítica')}<div class="note"><p>${b.name} todavía no tiene Instagram, Facebook o YouTube conectados. <a href="#marcas">Conectar sus redes</a>.</p></div>`;
+ const n=ns.includes(S.net)?S.net:ns[0],k=`evo|${b.id}|${n}`,kc=`cont|${b.id}|${n}`;loadEvo(b,n);loadCont(b,n);
+ const s=stats(b,n,S.range),d=S.data[k],c=S.data[kc],ms=[...EV[n]],m=ms.includes(S.metric)?S.metric:'f',first=Object.keys(s.all).sort()[0];
+ return html`${head(`${NETS[n].n} de ${b.name}`,html`<div class="row"><label class="sr" for="range">Periodo</label><select id="range">${[7,30,90,365].map(x=>html`<option value="${x}" ${x===S.range?new Raw('selected'):''}>${x===365?'Un año':x+' días'}</option>`)}</select><button data-act="refresh" data-k="evo|${b.id}|${n}">Actualizar</button><button data-act="csv" data-n="${n}">Descargar CSV</button></div>`)}
+ <div class="tabs">${ns.map(x=>html`<button data-act="net" data-n="${x}" aria-pressed="${x===n}">${NETS[x].n}</button>`)}</div>
+ ${d?.e?errBox(d.e,k):''}
+ ${!d&&!s.ks.length?html`<p class="muted">Consultando la red…</p>`:html`<div class="kpis">${ms.map(x=>html`<div><b>${fmt(s[x])}</b><span>${ML[x]}</span>${x==='f'&&s.df!=null?html`<p class="small muted">${s.df>0?'+':''}${fmt(s.df)} en el periodo</p>`:''}</div>`)}</div>
+ <section><div class="top"><h2>${ML[m]} por día</h2><div class="chips">${ms.map(x=>html`<button data-act="metric" data-m="${x}" aria-pressed="${x===m}">${ML[x]}</button>`)}</div></div><p class="small muted" id="read">Pasa el cursor o toca la gráfica para ver cada día.</p><svg class="ch" id="chart" role="img" aria-label="${ML[m]} por día" data-b="${b.id}" data-n="${n}" data-m="${m}"></svg>
+ <p class="small muted">El motor guarda una medición cada día, así que tu historial crece solo${first?html` (empieza el ${fecha(day(parseD(first)),{day:'numeric',month:'long',year:'numeric'})})`:''}.</p></section>`}
+ <section><h2>Contenido reciente</h2>${!c?html`<p class="muted">Cargando contenido…</p>`:c.e?errBox(c.e,kc):c.v.length?html`<table class="stack"><thead><tr><th>Contenido<th>Fecha<th class="num">Vistas<th class="num">Alcance<th class="num">Interacciones</thead><tbody>${c.v.map(x=>html`<tr><td>${safe(x.u)?html`<a class="clip" href="${x.u}" target="_blank" rel="noopener">${x.t||'Ver publicación'}</a>`:html`<span class="clip">${x.t||'Sin texto'}</span>`}<span class="small muted">${x.k}</span></td><td data-l="Fecha">${x.d?fecha(day(x.d),{day:'numeric',month:'short'}):''}</td><td class="num" data-l="Vistas">${fmt(x.v)}</td><td class="num" data-l="Alcance">${fmt(x.r)}</td><td class="num" data-l="Interacciones">${fmt(x.i)}</td></tr>`)}</tbody></table>`:html`<p class="muted">No hay publicaciones en los últimos 90 días, sin contar historias.</p>`}</section>`},
+
+competencia(){
+ const b=cur();if(!b)return html`${head('Competencia')}${noBrand()}`;
+ const rs=S.rivals.filter(r=>r.brandId===b.id),allN=Object.keys(NETS).filter(k=>rs.some(r=>r.nets?.[k])),n=allN.includes(S.net)?S.net:allN[0];
+ const live=n&&RV.includes(n)&&auto(b,n);if(live){loadEvo(b,n);loadRiv(b,n)}
+ const d=live?S.data[`riv|${b.id}|${n}`]:null,ok=(d?.v||[]).filter(r=>!r.e),bad=(d?.v||[]).filter(r=>r.e),pp=ok.flatMap(r=>r.posts).sort((a,z)=>((z.l||0)+(z.c||0))-((a.l||0)+(a.c||0)));
+ const last=r=>{const k=Object.keys(r.days||{}).filter(x=>r.days[x][n]!=null).sort();return k.length?{f:r.days[k.at(-1)][n],d:k.at(-1),df:k.length>1?r.days[k.at(-1)][n]-r.days[k[0]][n]:null}:null};
+ const bars=n?[{n:b.name,f:stats(b,n,365).f,me:1},...rs.map(r=>({n:r.name,f:ok.find(x=>x.id===r.id)?.f??last(r)?.f}))].filter(x=>x.f!=null).sort((a,z)=>z.f-a.f):[],mx=Math.max(1,...bars.map(x=>x.f));
+ return html`${head('Competencia de '+b.name,html`<button data-act="rival">Agregar competidor</button>`)}
+ ${allN.length?html`<div class="tabs">${allN.map(x=>html`<button data-act="net" data-n="${x}" aria-pressed="${x===n}">${NETS[x].n}</button>`)}</div>`:''}
+ ${n?html`<section><h2>Seguidores en ${NETS[n].n}</h2>${d?.e?errBox(d.e,`riv|${b.id}`):''}${live&&!d?html`<p class="muted">Consultando la red…</p>`:''}${bars.length?html`<div class="bars">${bars.map(x=>html`<div class="${x.me?'me':''}"><span>${x.n}</span><i style="width:${Math.max(.5,x.f/mx*100)}%"></i><span class="num">${fmt(x.f)}</span></div>`)}</div>`:html`<p class="muted">Aún no hay mediciones para comparar.</p>`}</section>`:''}
+ ${bad.map(r=>html`<p class="small err">${r.n}: ${r.e}</p>`)}${ok.length?html`<section><div class="top"><h2>En este momento</h2><button data-act="refresh" data-k="riv|${b.id}">Medir otra vez</button></div><p class="small muted">Me gusta y comentarios suman sus últimas 25 publicaciones.</p><table class="stack"><thead><tr><th>Competidor<th class="num">Seguidores<th class="num">Contenidos<th class="num">Me gusta<th class="num">Comentarios</thead><tbody>${ok.map(r=>html`<tr><td>${r.n}</td><td class="num" data-l="Seguidores">${fmt(r.f)}</td><td class="num" data-l="Contenidos">${fmt(r.p)}</td><td class="num" data-l="Me gusta">${fmt(r.l)}</td><td class="num" data-l="Comentarios">${fmt(r.c)}</td></tr>`)}</tbody></table></section>`:''}
+ ${pp.length?html`<section><h2>Lo que mejor les funcionó</h2><div class="list">${pp.slice(0,12).map(x=>html`<div class="item"><div><p class="small muted">${x.o} · ${x.d?fecha(day(x.d),{day:'numeric',month:'short'}):''} · ${fmt(x.l)} me gusta, ${fmt(x.c)} comentarios</p><p class="clip">${x.t}</p></div><span>${safe(x.u)?html`<a href="${x.u}" target="_blank" rel="noopener">Ver</a> `:''}<button class="lnk" data-act="inspire" data-t="${String(x.t||'').slice(0,600)}">Guardar como idea</button></span></div>`)}</div></section>`:''}
+ <section><h2>Tus fichas de competidores</h2>${rs.length?html`<div class="list">${rs.map(r=>html`<div><div class="top"><h3>${r.name}</h3><div class="row"><button data-act="measure" data-id="${r.id}">Registrar seguidores</button><button data-act="research" data-id="${r.id}" >Investigar con Claude</button><button data-act="rival" data-id="${r.id}">Editar</button></div></div><p class="small">${Object.entries(r.nets||{}).map(([k,u])=>html`<a href="${NETS[k].url(encodeURI(u))}" target="_blank" rel="noopener">${NETS[k].n}</a>${r.days&&Object.values(r.days).some(x=>x[k]!=null)?html` ${fmt(Object.keys(r.days).sort().map(q=>r.days[q][k]).filter(v=>v!=null).at(-1))}`:''} &nbsp; `)}</p>${r.notes?html`<p class="small muted">${r.notes}</p>`:''}</div>`)}</div>`:html`<p class="muted">Agrega a quién quieres seguir. Sus cuentas de Instagram y YouTube se miden solas cuando conectas las tuyas.</p>`}</section>
+ <p class="note small">Instagram y YouTube permiten medir gratis otras cuentas; en Instagram deben ser de empresa o creador. Las demás redes no abren esos datos, así que ahí registras los seguidores a mano.</p>`},
+
+crecimiento(){
+ const b=cur();if(!b)return html`${head('Crecimiento')}${noBrand()}`;
+ const ns=(b.auto||[]).filter(n=>mt&&EV[n]),n=ns.includes(S.net)?S.net:ns[0];let heat='';
+ if(n){loadCont(b,n);if(RV.includes(n))loadRiv(b,n);const c=S.data[`cont|${b.id}|${n}`],d=best(b,n);
+  if(c?.e)heat=errBox(c.e,`cont|${b.id}|${n}`);else if(!d)heat=html`<p class="muted">Calculando horas…</p>`;else if(d.N<8)heat=html`<p class="muted">Hay ${d.N} publicaciones para comparar y hacen falta al menos 8. Agrega competidores o sigue publicando.</p>`;else{
+   const all=d.all,mx=Math.max(1,...all.map(x=>x.v)),top=[...all].sort((a,z)=>z.v-a.v),pick=[];for(const x of top)if(!pick.some(p=>p.d===x.d)&&pick.length<3)pick.push(x);
+   const L=['lunes','martes','miércoles','jueves','viernes','sábado','domingo'],hh=h=>`${h%12||12} ${h<12?'a. m.':'p. m.'}`;
+   heat=html`<div class="row">${pick.map(x=>html`<button data-act="slot" data-d="${x.d}" data-h="${x.h}">${cap(L[x.d-1])}, ${hh(x.h)}</button>`)}</div><div class="scroll"><div class="heat"><span></span>${Array.from({length:24},(_,h)=>html`<span class="h">${h%3?'':h}</span>`)}${DOW.map((w,i)=>html`<span>${w}</span>${Array.from({length:24},(_,h)=>{const v=all.find(x=>x.d===i+1&&x.h===h)?.v||0;return html`<button style="--p:${Math.round(v/mx*100)}" data-act="slot" data-d="${i+1}" data-h="${h}" aria-label="${L[i]} ${hh(h)}, ${Math.round(v/mx*100)} de 100" title="${cap(L[i])}, ${hh(h)}"></button>`})}`)}</div></div><p class="small muted">Más oscuro es mejor. Sale de ${d.N} publicaciones reales, tuyas y de tus competidores. Toca una hora para programar ahí.</p>`}}
+ const p=S.plan?.b===b.id?S.plan:null;
+ return html`${head('Hacer crecer '+b.name)}
+ <section><h2>Mejores horas para publicar</h2>${n?html`<div class="tabs">${ns.map(x=>html`<button data-act="net" data-n="${x}" aria-pressed="${x===n}">${NETS[x].n}</button>`)}</div>${heat}`:html`<p class="muted">Se calculan cuando conectes Instagram, Facebook o YouTube.</p>`}</section>
+ <section><h2>Plan de contenido con Claude</h2><p class="muted">Te preparo la petición con los datos de este perfil. La pegas en Claude y traes aquí su respuesta.</p>${true?html`<div class="g2"><div class="f"><label for="pGoal">Qué quieres lograr</label><input id="pGoal" value="${store.get('meta')||''}" placeholder="Conseguir clientes para video corporativo"></div><div class="f"><label for="pNum">Publicaciones</label><select id="pNum"><option>3<option selected>5<option>7<option>10</select></div><div class="f"><label for="pDays">Repartidas en</label><select id="pDays"><option value="7">Una semana<option value="14" selected>Dos semanas<option value="30">Un mes</select></div></div><div class="row"><button class="pri" data-act="plan" >Preparar plan</button></div>`:''}
+ ${p?.e?html`<p class="err">${p.e}</p>`:''}${p?.l?html`<div class="list">${p.l.map((x,i)=>html`<div class="item"><div><p class="small muted">${dots(x.nets)}${fecha(day(x.when),{weekday:'short',day:'numeric',month:'short'})}, ${hora(x.when)} · ${x.kind==='REEL'?'Video corto':x.kind==='STORY'?'Historia':'Publicación'}</p><h3>${x.title}</h3><p class="small">${x.text}</p>${x.notes?html`<p class="small muted">${x.notes}</p>`:''}</div><button class="lnk" data-act="planDel" data-i="${i}">Quitar</button></div>`)}</div><div class="row"><button class="pri" data-act="planSave">${p.l.length===1?'Guardar el borrador':`Guardar ${p.l.length} borradores`} en el calendario</button></div>`:''}</section>
+ <section><h2>Diagnóstico</h2><p class="muted">Copia tus números de los últimos 30 días en una petición para que Claude te diga qué cambiar.</p><div class="row"><button data-act="diag">Preparar diagnóstico</button></div></section>`},
+
+marcas(){
+ const mode=(b,n)=>{if(auto(b,n)){const x=b.on?.[n]?.exp;return html`${x&&x<Date.now()+7*864e5?html`<span class="err">${x<Date.now()?'El permiso venció.':'El permiso vence pronto.'}</span> <button class="lnk" data-act="link" data-net="${n}" data-id="${b.id}">Renovar</button>`:html`<span class="ok">Conectada</span>`} <button class="lnk" data-act="unlink" data-net="${n}" data-id="${b.id}">Desconectar</button>`}
+  return PUBL.includes(n)?html`<button data-act="link" data-net="${n}" data-id="${b.id}">Conectar</button>`:html`<span class="muted">La publicas tú con ayuda del gestor</span>`};
+ return html`${head('Perfiles y redes',html`<button class="pri" data-act="brand">Agregar perfil</button>`)}
+ ${mt?'':html`<p class="note">Para conectar una red, primero <a href="#conectar">enciende el motor</a>.</p>`}
+ ${S.brands.length?html`<div class="list">${S.brands.map(b=>html`<div class="prof" style="--c:${shade(b.color,0)}"><div class="top"><h2><i class="ini">${ini(b.name)}</i>${b.name}</h2><button data-act="brand" data-id="${b.id}">Editar</button></div><table class="stack"><tbody>${[...new Set([...PUBL,...netsOf(b)])].map(n=>html`<tr><td><span class="dot" style="background:${NETS[n].c}"></span>${b.nets?.[n]?html`<a href="${NETS[n].url(encodeURI(b.nets[n]))}" target="_blank" rel="noopener">${NETS[n].n}</a>`:NETS[n].n}</td><td data-l="Cuenta">${b.on?.[n]?.n||b.nets?.[n]||html`<span class="muted">sin cuenta</span>`}</td><td>${mode(b,n)}</td></tr>`)}</tbody></table></div>`)}</div>`:html`<p class="muted">Agrega tu primer perfil.</p>`}`},
+
+conectar(){
+ const red=location.origin+location.pathname,has=n=>info_?.apps?.some(a=>a.n===n),cp=(t,l)=>html`<button data-act="cpT" data-t="${t}">${l}</button>`;
+ const app=(n,t,why,steps,extra)=>html`<details ${has(n)?'':new Raw('open')}><summary><b>${t}</b> ${has(n)?html`<span class="ok">Lista</span>`:''}</summary><div class="stepb"><p class="muted">${why}</p><ol>${steps.map(x=>html`<li>${x}</li>`)}</ol><form data-app="${n}" class="g2"><div class="f"><label for="ai-${n}">Identificador</label><input id="ai-${n}" autocomplete="off" value="${info_?.apps?.find(a=>a.n===n)?.id||''}"></div><div class="f"><label for="as-${n}">Clave secreta</label><input id="as-${n}" type="password" autocomplete="off" placeholder="${has(n)?'Guardada en tu motor':''}"></div>${extra||''}<div class="f end2"><button class="pri">Guardar</button></div></form></div></details>`;
+ return html`${head('Conexiones')}
+ <section><h2>Motor de publicación</h2>
+ ${mt?html`<p class="ok">Encendido en tu cuenta de Google.</p>${info_?.e?html`<p class="err">${info_.e}</p>`:info_&&!info_.reloj?html`<p class="err">El reloj está apagado. Abre el motor en Google y ejecuta la función «instalar».</p>`:info_?.visto?html`<p class="muted small">Última revisión: ${new Date(info_.visto).toLocaleString('es-CO')}. Revisa cada cinco minutos.</p>`:info_?html`<p class="muted small">Esperando su primera revisión.</p>`:''}<div class="row"><button data-act="pairLink">Copiar enlace para otro dispositivo</button><button data-act="unpair">Desconectar de este navegador</button></div>`
+ :html`<p>Es un programa que vive en tu cuenta de Google y publica aunque tengas el computador apagado. Google Apps Script es gratis y no pide tarjeta.</p>
+ <ol class="steps"><li><p>Abre un proyecto nuevo en Google.</p><a class="btn" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Abrir Google Apps Script</a></li>
+ <li><p>Borra lo que aparece en «Código.gs», pega este código y guarda.</p><button data-act="cpMotor">Copiar código del motor</button></li>
+ <li><p>En «Configuración del proyecto» activa «Mostrar el archivo de manifiesto appsscript.json». Ábrelo en el editor, reemplaza todo con esto y guarda.</p><button data-act="cpPerm">Copiar permisos</button></li>
+ <li><p>Vuelve a «Código.gs», elige la función «instalar» y pulsa «Ejecutar». Acepta los permisos. Google avisará que no verificó la aplicación, porque es tuya: entra en «Configuración avanzada» y continúa.</p></li>
+ <li><p>Pulsa «Implementar», «Nueva implementación», tipo «Aplicación web». Ejecutar como: tú. Acceso: cualquier usuario. Copia la dirección que termina en /exec.</p></li>
+ <li><form id="pair" class="f"><label for="mUrl">Pega aquí esa dirección</label><input id="mUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"><div class="row"><button class="pri">Encender</button></div></form></li></ol>
+ <p class="small muted">El código lleva una clave única que se creó en este navegador. No lo compartas.</p>`}</section>
+ ${mt?html`<section><h2>Permiso de cada red</h2><p class="muted">Cada red pide registrar una aplicación gratuita a tu nombre. Se hace una sola vez y sirve para todos tus perfiles.</p>
+ <div class="row"><span class="small muted">Dirección de regreso que te pedirán las tres:</span><code>${red}</code>${cp(red,'Copiar')}</div>
+ <div class="row"><span class="small muted">Política de privacidad:</span><code>${red}privacidad.html</code>${cp(red+'privacidad.html','Copiar')}</div>
+ <div class="list">${app('meta','Instagram y Facebook','Una aplicación de Meta cubre las dos. Tu Instagram debe ser profesional y estar vinculado a una página de Facebook.',[html`Entra a <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">Meta para desarrolladores</a> y crea una aplicación.`,'Elige los casos de uso para administrar páginas y para administrar contenido de Instagram, con inicio de sesión de Facebook.','En el inicio de sesión de Facebook, pega la dirección de regreso en «URI de redireccionamiento de OAuth válidos».','En la configuración básica, pega la política de privacidad y copia el identificador y la clave secreta.','Publica la aplicación (modo activo). Si queda en desarrollo, solo tú verás las publicaciones.'],html`<div class="f"><label for="ac-meta">ID de configuración (si Meta te lo da)</label><input id="ac-meta" autocomplete="off" value="${info_?.apps?.find(a=>a.n==='meta')?.config||''}"></div>`)}
+ ${app('youtube','YouTube','Sirve para todos tus canales. Al conectar cada perfil eliges el canal.',[html`Entra a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> y crea un proyecto. No hace falta activar facturación.`,html`Activa <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a>.`,'En «Google Auth Platform» completa los datos, elige público externo y pulsa «Publicar aplicación» para que el permiso no venza cada semana.','Crea un cliente de tipo «Aplicación web» y pega la dirección de regreso en «URI de redireccionamiento autorizados».','Copia el ID de cliente y el secreto.'])}
+ ${app('linkedin','LinkedIn','Publica en tu perfil personal. El permiso se renueva cada dos meses con un clic.',[html`Entra a <a href="https://www.linkedin.com/developers/apps/new" target="_blank" rel="noopener">LinkedIn para desarrolladores</a> y crea una aplicación. Pide asociar una página de empresa.`,'En «Products» agrega «Share on LinkedIn» y «Sign In with LinkedIn using OpenID Connect».','En «Auth» pega la dirección de regreso y copia el Client ID y el Client Secret.'])}</div>
+ <p>Después entra a <a href="#marcas">Perfiles y redes</a> y pulsa «Conectar» en cada una.</p></section>`:''}
+ <section><h2>Redes que publicas tú</h2><p>TikTok no aprueba herramientas de uso propio para publicar en público y X cobra por cada publicación. En esas, y en las demás del gestor, a la hora elegida te aparece el texto para copiar y el enlace a la red.</p></section>`}
+};
+
+/* ---------- pintar ---------- */
+let wait=false;
+// el color del perfil pinta la página; se ajusta hasta que el texto se lea
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),lum=c=>c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+function shade(h,dark){let c=rgb(/^#[\da-f]{6}$/i.test(h)?h:'#1d2bd8');for(let i=0;i<40;i++){const l=lum(c);if(dark?(l+.05)/.057>=6:1.05/(l+.05)>=5)break;c=c.map(v=>dark?v+(255-v)*.08:v*.94)}return'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')}
+const tint=()=>{const c=brand(S.brand)?.color||'#1d2bd8',r=document.documentElement.style;r.setProperty('--al',shade(c,0));r.setProperty('--ad',shade(c,1))};
+const ini=n=>{const w=n.replace(/^(canal|comunicaciones|creador)( de)? /i,'').split(/\s+/);return(w.length>1?w[0][0]+w.at(-1)[0]:w[0].slice(0,2)).toUpperCase()};
+function paint(force){
+ const a=document.activeElement;
+ if(!force&&a&&$('#main').contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){wait=true;return}wait=false;
+ if(S.ready&&S.brand!=='*'&&!brand(S.brand))S.brand='*';tint();const sel=$('#brands'),o=html`<button data-act="pick" data-id="*" aria-pressed="${S.brand==='*'}"><i>Todo</i><span>Todos</span></button>${S.brands.map(b=>html`<button data-act="pick" data-id="${b.id}" aria-pressed="${b.id===S.brand}" style="--c:${shade(b.color,0)}"><i>${ini(b.name)}</i><span>${b.name}</span></button>`)}`.s;if(sel.dataset.o!==o){const ff=sel.contains(document.activeElement)&&document.activeElement.dataset.id;sel.innerHTML=o;sel.dataset.o=o;if(ff)$$('button',sel).find(x=>x.dataset.id===ff)?.focus()}
+ $('#nav').innerHTML=VIEWS.map(([k,t])=>`<a href="#${k}" ${k===S.view?'aria-current="page"':''}>${t}</a>`).join('');
+ if(!S.ready){$('#main').innerHTML=S.loadErr?html`<h1>No pude abrir tus datos</h1><p class="note err">${S.loadErr}</p>`.s:html`<p class="muted">${S.late?'Tus datos están tardando más de lo normal. Sigo intentando.':'Abriendo tu gestor…'}</p>`.s;return}
+ const keepV={};for(const id of['pGoal','pNum','pDays'])if($('#'+id))keepV[id]=$('#'+id).value;
+ const f=a&&$('#main').contains(a)?{act:a.dataset.act,id:a.dataset.id,n:a.dataset.n,m:a.dataset.m,i:a.id}:null;
+ $('#main').innerHTML=V[S.view]().s;
+ for(const id in keepV)if($('#'+id))$('#'+id).value=keepV[id];
+ if(f){const x=f.i?$('#'+CSS.escape(f.i)):$$('#main [data-act]').find(e=>e.dataset.act===f.act&&e.dataset.id===f.id&&e.dataset.n===f.n&&e.dataset.m===f.m);x?.focus({preventScroll:true})}
+ chart()}
+$('#main').addEventListener('focusout',()=>setTimeout(()=>wait&&paint(),0));
+function chart(){
+ const s=$('#chart');if(!s)return;const b=brand(s.dataset.b),m=s.dataset.m,st=stats(b,s.dataset.n,S.range),pts=st.ks.filter(k=>st.all[k][m]!=null).map(k=>({k,v:st.all[k][m],x:+day(parseD(k))}));
+ const W=s.clientWidth||600,H=240,L=52,R=12,T=14,B=30;s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ if(!pts.length){s.innerHTML=`<text x="${L}" y="${H/2}">Todavía no hay datos de esta métrica en el periodo.</text>`;return}
+ let lo=m==='f'?Math.min(...pts.map(p=>p.v)):0,hi=Math.max(...pts.map(p=>p.v));if(m==='f'){const g=Math.max(1,Math.ceil((hi-lo)*.2));lo=Math.max(0,lo-g);hi+=g}if(hi===lo)hi=lo+1;
+ const x0=+day(iso(add(new Date(),-S.range+1))),x1=+day(iso(new Date())),X=v=>L+(v-x0)/(x1-x0||1)*(W-L-R),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B),xs=[x0,(x0+x1)/2,x1],ys=[...new Set([lo,Math.round((lo+hi)/2),hi])];
+ const bw=Math.max(2,Math.min(18,(W-L-R)/S.range-2));
+ s.innerHTML=ys.map(v=>`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${esc(fmt(v))}</text>`).join('')+xs.map((v,i)=>`<text x="${X(v)}" y="${H-8}" text-anchor="${['start','middle','end'][i]}">${esc(fecha(new Date(v),{day:'numeric',month:'short'}))}</text>`).join('')+(m==='f'?`<polyline fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round" points="${pts.map(p=>X(p.x)+','+Y(p.v)).join(' ')}"/>`+(pts.length<40?pts.map(p=>`<circle cx="${X(p.x)}" cy="${Y(p.v)}" r="3" fill="var(--acc)"/>`).join(''):''):pts.map(p=>`<rect x="${X(p.x)-bw/2}" width="${bw}" y="${Y(p.v)}" height="${Math.max(0,Y(0)-Y(p.v))}" fill="var(--acc)"/>`).join(''))+`<line id="cur" y1="${T}" y2="${H-B}" stroke="var(--ink)" visibility="hidden"/>`;
+ s.onpointermove=s.onpointerdown=e=>{const px=e.clientX-s.getBoundingClientRect().left,p=pts.reduce((a,z)=>Math.abs(X(z.x)-px)<Math.abs(X(a.x)-px)?z:a),c=$('#cur');c.setAttribute('x1',X(p.x));c.setAttribute('x2',X(p.x));c.setAttribute('visibility','visible');$('#read').textContent=`${cap(fecha(new Date(p.x),{weekday:'long',day:'numeric',month:'long'}))}: ${fmt(p.v)} ${ML[m].toLowerCase()}`}}
+addEventListener('resize',chart);
+
+/* ---------- diálogos ---------- */
+const D=$('#dlg');let E=null; // E: publicación en edición
+const open=(h)=>{D.innerHTML=h.s;if(!D.open)D.showModal()};
+const close=()=>{D.close()};
+D.addEventListener('close',()=>{E=null;D.innerHTML=''});
+const opt=(l,v)=>l.map(([k,t])=>html`<option value="${k}" ${k===v?new Raw('selected'):''}>${t}</option>`);
+
+const stamp=(w,tz)=>+new Date(w+':00'+offset(w,tz));
+const MEM=new Map,LIM=45e6; // archivos originales de esta sesión
+const isV=f=>/^video\//.test(f.type);
+function preview(){const p=E,b=brand(p.brandId),n=S.pv&&p.nets.includes(S.pv)?S.pv:p.nets[0],f=p.files?.[0],src=f&&S.pic[f.id];
+ return n?html`<div class="tabs">${p.nets.map(x=>html`<button type="button" data-act="pv" data-n="${x}" aria-pressed="${x===n}">${NETS[x].n}</button>`)}</div><div class="phone ${['REEL','STORY'].includes(p.kind)?'tall':''}" style="--c:${shade(b.color,0)}"><p><i class="ini">${ini(b.name)}</i><b>${b.on?.[n]?.n||b.nets?.[n]||b.name}</b></p>${src?isV(f)?html`<video src="${src}" muted controls playsinline></video>`:html`<img src="${src}" alt="">`:f?html`<div class="ph">${f.name}</div>`:html`<div class="ph">Sin archivo</div>`}${p.files.length>1?html`<p class="small muted">1 de ${p.files.length}</p>`:''}${p.title&&n==='youtube'?html`<b>${p.title}</b>`:''}<p class="out small">${textFor(p,n)||'Aquí verás tu texto.'}</p></div>`:html`<p class="muted small">Elige una red para ver cómo quedará.</p>`}
+function editor(p){
+ E=p;p.files=p.files||[];const b=brand(p.brandId),ns=pickable(b).concat(PUBL.filter(n=>auto(b,n)&&!netsOf(b).includes(n)&&netsOf(b).length)),out=p.status==='publicado',yt=p.done?.youtube;
+ open(html`<form id="pf" novalidate><h2 id="dlgT">${out?'Publicada':p.id?'Editar publicación':'Nueva publicación'}</h2>
+ ${Object.entries(p.done||{}).map(([n,d])=>html`<p class="note small">${n==='youtube'&&!out?'El video ya está en YouTube con su hora. Los cambios de fecha o texto de ese video se hacen en YouTube Studio.':NETS[n].n+': publicada.'} ${safe(d.u)?html`<a href="${d.u}" target="_blank" rel="noopener">Ver</a>`:''}</p>`)}
+ ${Object.entries(p.errs||{}).map(([n,e])=>html`<p class="note small err">${NETS[n]?.n}: ${e}</p>`)}
+ <div class="ed"><div class="edl">
+ <div class="g2"><div class="f"><label for="eB">Perfil</label><select id="eB" ${yt?new Raw('disabled'):''}>${opt(S.brands.map(x=>[x.id,x.name]),p.brandId)}</select></div><div class="f"><label for="eK">Formato</label><select id="eK">${opt([['POST','Publicación o carrusel'],['REEL','Reel o video corto'],['STORY','Historia'],['VIDEO','Video largo']],p.kind)}</select></div><div class="f"><label for="eW">Fecha y hora</label><input id="eW" type="datetime-local" value="${p.when||''}"></div></div>
+ <div class="f"><span id="eNl">Redes</span><div class="chips" role="group" aria-labelledby="eNl">${ns.map(n=>html`<button type="button" data-act="eNet" data-n="${n}" aria-pressed="${p.nets.includes(n)}" ${p.done?.[n]?new Raw('disabled'):''}>${NETS[n].n}</button>`)}</div></div>
+ <div class="f"><label for="eT">Texto</label><textarea id="eT" placeholder="Escribe el texto de la publicación">${p.text}</textarea><p class="small muted" id="eC"></p></div>
+ <div class="row"><button type="button" data-act="eAI" data-k="write">Pedirle el texto a Claude</button>${S.snips.length?html`<label class="sr" for="eS">Insertar texto guardado</label><select id="eS"><option value="">Insertar guardado</option>${S.snips.filter(s=>!s.brandId||s.brandId===p.brandId).map(s=>html`<option value="${s.id}">${s.title}</option>`)}</select>`:''}</div>
+ <div class="f"><label for="eFi">Imágenes o video</label><input id="eFi" type="file" accept="image/*,video/mp4,video/quicktime" multiple>${p.files.length?html`<ul class="files">${p.files.map(f=>html`<li>${isV(f)?'':thumb(f)}<span>${f.name}</span><button type="button" class="lnk" data-act="eFileDel" data-id="${f.id}" aria-label="Quitar ${f.name}">Quitar</button></li>`)}</ul>`:''}</div>
+ <p id="eM" class="small" role="status"></p>
+ <details ${Object.keys(p.alt||{}).length?new Raw('open'):''}><summary>Texto distinto por red</summary><div id="eAlt" class="g2">${p.nets.map(n=>html`<div class="f"><label for="alt-${n}">${NETS[n].n}</label><textarea id="alt-${n}" data-alt="${n}" placeholder="Usa el texto principal">${p.alt?.[n]||''}</textarea></div>`)}</div></details>
+ <details ${p.title||p.notes||p.media?.length||p.nets.includes('youtube')?new Raw('open'):''}><summary>Más opciones</summary><div class="g2"><div class="f"><label for="eTi">Título (YouTube y Pinterest)</label><input id="eTi" maxlength="100" value="${p.title||''}"></div><div class="f"><label for="eNo">Notas internas</label><input id="eNo" value="${p.notes||''}"></div></div><div class="f"><label for="eU">Enlaces de apoyo</label><textarea id="eU" style="min-height:60px" placeholder="Un enlace por línea, solo para ti">${(p.media||[]).join('\n')}</textarea></div></details>
+ </div><aside class="pv" id="pv" aria-label="Vista previa">${preview()}</aside></div>
+ <footer>${out?'':html`<button type="button" class="pri" data-act="eSend">Programar</button><button type="button" data-act="eNow">Publicar ahora</button><button type="button" data-act="eSave" data-st="listo">La publico yo</button><button type="button" data-act="eSave" data-st="${p.status==='idea'?'idea':'borrador'}">Guardar ${p.status==='idea'?'idea':'borrador'}</button>`}${p.id?html`<button type="button" data-act="eDup">Duplicar</button><button type="button" class="danger" data-act="eDel">Eliminar</button>`:''}<button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`);
+ count();p.files.forEach(f=>pic(f))}
+function read(){if(!E||!$('#pf'))return;const v=i=>$('#'+i)?.value??'';E.brandId=v('eB');E.kind=v('eK');E.when=v('eW').slice(0,16);E.text=v('eT');E.media=v('eU').split('\n').map(s=>s.trim()).filter(Boolean);E.title=v('eTi').trim();E.notes=v('eNo').trim();E.alt=E.alt||{};$$('[data-alt]',D).forEach(t=>{t.value.trim()?E.alt[t.dataset.alt]=t.value:delete E.alt[t.dataset.alt]})}
+function count(){if(!E||!$('#eC'))return;const over=E.nets.filter(n=>textFor(E,n).length>NETS[n].max);$('#eC').innerHTML=E.nets.length?E.nets.map(n=>html`<span class="${over.includes(n)?'err':''}">${NETS[n].n} ${textFor(E,n).length}/${NETS[n].max}</span> &nbsp; `.s).join(''):'Elige al menos una red.'}
+D.addEventListener('input',e=>{if(E&&$('#pf')&&e.target.type!=='file'){read();count();if(!$('#pv video'))$('#pv').innerHTML=preview().s;else $('#pv .out').textContent=textFor(E,S.pv&&E.nets.includes(S.pv)?S.pv:E.nets[0]);store.set('borrador',E)}});
+D.addEventListener('change',e=>{if(!E)return;if(e.target.id==='eB'){read();const ns=pickable(brand(E.brandId));E.nets=E.nets.filter(n=>ns.includes(n)||auto(brand(E.brandId),n));editor(E)}if(e.target.id==='eK'){read();editor(E)}if(e.target.id==='eFi')addFiles([...e.target.files]);if(e.target.id==='eS'&&e.target.value){const s=S.snips.find(x=>x.id===e.target.value);$('#eT').value=($('#eT').value.trimEnd()+'\n\n'+s.text).trim();e.target.value='';read();count();store.set('borrador',E)}});
+const msg=(t,bad)=>{const m=$('#eM');if(m){m.textContent=t;m.className='small '+(bad?'err':'');if(bad)m.scrollIntoView({block:'nearest'})}};
+function blank(o={}){const b=cur()||S.brands[0],c=PUBL.filter(n=>auto(b,n));return{brandId:b.id,nets:c.length?c:netsOf(b).slice(0,4),kind:'POST',text:'',alt:{},media:[],files:[],when:'',status:'borrador',...o}}
+/* archivos: los pequeños van a tu Drive; los videos grandes solo pasan a YouTube al programar */
+async function jpeg(f){const i=await createImageBitmap(f),k=Math.min(1,1440/i.width),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));return{b,r:c.width/c.height}}
+async function drive(b,name){const{token}=await motor('subir'),bd='gr'+crypto.randomUUID();const r=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+bd},body:new Blob([`--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name:'Gestor de redes: '+name})}\r\n--${bd}\r\nContent-Type: ${b.type}\r\n\r\n`,b,`\r\n--${bd}--`])});if(!r.ok)throw{message:'Google Drive no recibió el archivo ('+r.status+').'};return(await r.json()).id}
+async function blobOf(f){if(MEM.has(f.id))return MEM.get(f.id);if(f.id.startsWith('mem-'))throw{message:`Vuelve a elegir «${f.name}»: no se guarda por su tamaño.`};const{token}=await motor('subir'),r=await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw{message:`No pude abrir «${f.name}» en tu Drive.`};const b=await r.blob();MEM.set(f.id,b);return b}
+async function pic(f){if(S.pic[f.id]||S.pic[f.id]===0||(!MEM.has(f.id)&&(f.id.startsWith('mem-')||!mt)))return;S.pic[f.id]=0;try{S.pic[f.id]=URL.createObjectURL(await blobOf(f));if(E?.files.some(x=>x.id===f.id)&&$('#pf')){$('#pv').innerHTML=preview().s}}catch{}}
+async function dlFile(d){try{const p=S.posts.find(p=>p.files?.some(f=>f.id===d.id)),f=p.files.find(f=>f.id===d.id);dlSave(f.name,await blobOf(f))}catch(e){toast(why(e))}}
+async function addFiles(l){read();const p=E;if(!l.length)return;$('#eFi').disabled=true;let bad='';
+ for(const x of l){try{let b=x,r=null,name=x.name;msg(`Preparando ${name}…`);if(!/^(image|video)\//.test(x.type))throw{message:`«${name}» no es una imagen ni un video.`};
+  if(/^image\//.test(x.type)){const j=await jpeg(x).catch(()=>{throw{message:`No pude abrir «${name}».`}});b=j.b;r=j.r;name=name.replace(/\.\w+$/,'')+'.jpg'}
+  const big=b.size>LIM,id=mt&&!big?(msg(`Subiendo ${name}…`),await drive(b,name)):'mem-'+crypto.randomUUID();MEM.set(id,b);S.pic[id]=URL.createObjectURL(b);p.files.push({id,name,type:b.type,size:b.size,...(r?{r}:{})})}catch(e){bad+=why(e)+' '}}
+ if(E===p){store.set('borrador',p);editor(p);msg(bad||(p.files.some(f=>f.id.startsWith('mem-'))?(mt?'Los videos de más de 45 MB solo sirven para YouTube. No cierres hasta programar.':'Sin el motor encendido los archivos no quedan guardados.'):'Archivos listos.'),!!bad)}}
+async function saveE(st){read();if(!E.text.trim()&&!E.title&&!E.files.length)return msg('Escribe un texto o un título antes de guardar.',1);if(st==='listo'&&(!E.when||!E.nets.length))return msg('Para dejarla lista elige fecha, hora y al menos una red.',1);const p=E;p.status=st;p.up=Date.now();const keep=p.files;p.files=keep.filter(f=>!f.id.startsWith('mem-'));try{p.id=await save('posts',p.id,strip(p));store.set('borrador',null);close();toast(st==='listo'?'Quedó lista. Te aparecerá en el resumen a su hora.':'Guardada')}catch(e){p.files=keep;fail(e)}}
+
+/* programar */
+function check(p,b,now){const e=[],N=p.nets.filter(n=>!p.done?.[n]),F=p.files,v=F.filter(isV);
+ if(!mt)return['Para programar, primero enciende el motor en Conexiones. Mientras tanto puedes usar «La publico yo».'];
+ if(!N.length)e.push('Elige al menos una red.');const no=N.filter(n=>!auto(b,n));if(no.length)e.push(`${no.map(n=>NETS[n].n).join(', ')}: ${no.some(n=>PUBL.includes(n))?'falta conectarla en este perfil':'se publica a mano'}. Quítala o usa «La publico yo».`);
+ if(!now&&(!p.when||p.when<=nowIn(tzOf(b))))e.push('Elige una hora futura.');
+ if(v.length&&F.length>1)e.push('Usa un solo video, sin mezclarlo con imágenes.');
+ if(['REEL','VIDEO'].includes(p.kind)&&!v.length)e.push('Este formato necesita un video.');
+ if(p.kind==='STORY'&&F.length!==1)e.push('Una historia lleva un solo archivo.');
+ if(N.some(n=>n!=='youtube')&&F.some(f=>f.id.startsWith('mem-')))e.push('Vuelve a agregar los archivos. Los videos de más de 45 MB solo pueden ir a YouTube.');
+ if(N.includes('instagram')){if(!F.length)e.push('Instagram necesita una imagen o un video.');if(F.length>10)e.push('Instagram acepta hasta 10 imágenes.');if(p.kind!=='STORY'&&F.some(f=>f.r&&(f.r<.795||f.r>1.92)))e.push('Instagram acepta imágenes entre 4:5 (vertical) y 1.91:1 (horizontal). Recorta la que se pasa.')}
+ if(N.includes('facebook')&&p.kind==='STORY'&&v.length)e.push('Las historias de Facebook con video se publican a mano.');
+ if(N.includes('linkedin')){if(v.length)e.push('En LinkedIn los videos se publican a mano.');if(p.kind==='STORY')e.push('LinkedIn no tiene historias.');if(b.on?.linkedin?.exp<(now?Date.now():p.when?stamp(p.when,tzOf(b)):0))e.push('El permiso de LinkedIn vence antes de esa hora. Renuévalo en Perfiles y redes.')}
+ if(N.includes('youtube')){if(!v.length)e.push('YouTube necesita un video.');if(!p.title)e.push('YouTube necesita un título (en Más opciones).');if(/[<>]/.test(p.title+textFor(p,'youtube')))e.push('YouTube no acepta los signos < y >.');if(p.kind==='STORY')e.push('YouTube no tiene historias.')}
+ for(const n of N){if(textFor(p,n).length>NETS[n].max)e.push(`El texto pasa el límite de ${NETS[n].n}.`);if(['facebook','linkedin'].includes(n)&&!textFor(p,n).trim()&&!F.length)e.push(`Falta el texto para ${NETS[n].n}.`)}
+ return e}
+function askSend(now){now=now===1;read();const p=E,b=brand(p.brandId),e=check(p,b,now);if(e.length)return msg(e.join(' '),1);const N=p.nets.filter(n=>!p.done?.[n]);store.set('borrador',p);
+ open(html`<form><h2 id="dlgT">${now?'¿Publicar ahora?':'¿Programar esta publicación?'}</h2><p>${now?'Saldrá en unos minutos':html`Saldrá sola el <b>${fecha(day(p.when),{weekday:'long',day:'numeric',month:'long'})} a las ${hora(p.when)}</b> (${tzOf(b).replaceAll('_',' ')}), con unos minutos de margen,`} en <b>${N.map(n=>NETS[n].n).join(', ')}</b> de ${b.name}.</p><p class="note clip">${p.title||p.text}</p>${N.includes('youtube')?html`<p class="small muted">El video se sube a YouTube ahora${now?' y queda público':', en privado, y YouTube lo publica a su hora'}. Quedará marcado como contenido que ${b.kids?'sí':'no'} es para niños.</p>`:''}<p id="eM" role="status" class="small"></p><footer><button type="button" class="pri" data-act="send" data-now="${now?1:''}">${now?'Publicar ahora':'Programar'}</button><button type="button" data-act="back">Volver a editar</button></footer></form>`)}
+async function ytUp(p,b,now){const f=p.files.find(isV),blob=await blobOf(f),tk=await motor('ytoken',{b:b.id});
+ const r=await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',{method:'POST',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':blob.type},body:JSON.stringify({snippet:{title:p.title,description:textFor(p,'youtube'),categoryId:'22'},status:{privacyStatus:now?'public':'private',...(now?{}:{publishAt:new Date(p.at).toISOString()}),selfDeclaredMadeForKids:!!b.kids}})});
+ if(!r.ok)throw{message:'YouTube no aceptó el video: '+((await r.json().catch(()=>null))?.error?.message||r.status)};
+ return new Promise((ok,no)=>{const x=new XMLHttpRequest;x.open('PUT',r.headers.get('Location'));x.upload.onprogress=e=>msg(`Subiendo a YouTube: ${Math.round(e.loaded/e.total*100)} %. No cierres la página.`);x.onload=()=>{try{if(x.status>=300)throw 0;ok({u:'https://www.youtube.com/watch?v='+JSON.parse(x.responseText).id,at:Date.now()})}catch{no({message:'YouTube no terminó de recibir el video.'})}};x.onerror=()=>no({message:'Se cortó la subida a YouTube. Revisa en YouTube Studio antes de reintentar.'});x.send(blob)})}
+async function send(btn,now){const p=E,b=brand(p.brandId);btn.disabled=true;$('[data-act=back]',D).disabled=true;msg('Guardando…');
+ try{p.at=now?Date.now():stamp(p.when,tzOf(b));if(now)p.when=nowIn(tzOf(b));
+  if(p.nets.includes('youtube')&&!p.done?.youtube){p.done={...p.done,youtube:await ytUp(p,b,now)};store.set('borrador',p)}
+  p.files=p.files.filter(f=>!f.id.startsWith('mem-'));p.status='programado';p.errs={};p.up=Date.now();
+  p.id=await save('posts',p.id,strip(p),{retry:true});store.set('borrador',null);close();toast(now?'Va en camino. En unos minutos verás aquí el resultado.':'Programada');
+  if(now)motor('ya').then(sync).then(paint).catch(e=>toast(why(e)))
+ }catch(e){btn.disabled=false;const k=$('[data-act=back]',D);if(k)k.disabled=false;msg(why(e)+(p.done?.youtube?' El video ya quedó en YouTube y no se subirá otra vez.':''),1)}}
+D.addEventListener('cancel',e=>{if($('[data-act=send]:disabled',D))e.preventDefault()});
+
+function publish(p){const b=brand(p.brandId);open(html`<form><h2 id="dlgT">Publicar en ${b?.name}</h2>${p.files?.length?html`<p class="small">${p.files.map(f=>html`<button type="button" data-act="dlFile" data-id="${f.id}" data-n="${f.name}">Descargar ${f.name}</button> `)}</p>`:''}${p.media?.length?html`<p class="small">Enlaces: ${p.media.filter(safe).map((u,i)=>html`<a href="${u}" target="_blank" rel="noopener">Abrir enlace ${i+1}</a> `)}</p>`:''}<div class="list">${p.nets.map(n=>html`<div><div class="top"><h3>${NETS[n].n}</h3><div class="row"><button type="button" data-act="cpNet" data-id="${p.id}" data-n="${n}">Copiar texto</button><a href="${NETS[n].go(textFor(p,n))}" target="_blank" rel="noopener">Abrir ${NETS[n].n}</a></div></div><p class="clip small">${textFor(p,n)}</p></div>`)}</div><footer><button type="button" class="pri" data-act="done" data-id="${p.id}">Ya la publiqué</button><button type="button" data-act="edit" data-id="${p.id}">Editar</button><button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function brandDlg(b){const x=b||{name:'',color:'#1d2bd8',nets:{},tz:'America/Bogota'};open(html`<form id="bf" data-id="${b?.id||''}"><h2 id="dlgT">${b?'Editar '+b.name:'Agregar perfil'}</h2><div class="g2"><div class="f"><label for="bN">Nombre</label><input id="bN" required value="${x.name}"></div><div class="f"><label for="bT">Zona horaria</label><select id="bT">${opt([...new Set([tzOf(x),...TZS])].map(t=>[t,t.replaceAll('_',' ')]),tzOf(x))}</select></div><div class="f"><label for="bC">Color en el calendario</label><input id="bC" type="color" value="${x.color}"></div></div><div class="f"><label for="bA">Qué hace y a quién le habla</label><textarea id="bA" placeholder="Sirve para escribir con la voz de este perfil">${x.about||''}</textarea></div><label class="ck"><input type="checkbox" id="bK" ${x.kids?new Raw('checked'):''}> El contenido es para niños (YouTube obliga a declararlo)</label><div class="g2">${Object.entries(NETS).map(([n,v])=>html`<div class="f"><label for="bn-${n}">${v.n}${auto(x,n)?' (conectada)':''}</label><input id="bn-${n}" data-net="${n}" placeholder="usuario, sin @" autocapitalize="off" value="${x.nets?.[n]||''}"></div>`)}</div><p id="eM" class="small" role="status"></p><footer><button class="pri">Guardar perfil</button>${b?html`<button type="button" class="danger" data-act="bDel" data-id="${b.id}">Eliminar perfil</button>`:''}<button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function rivalDlg(r){const x=r||{name:'',nets:{}};open(html`<form id="rf" data-id="${r?.id||''}"><h2 id="dlgT">${r?'Editar '+r.name:'Agregar competidor'}</h2><div class="f"><label for="rN">Nombre</label><input id="rN" required value="${x.name}"></div><div class="g2">${Object.entries(NETS).map(([n,v])=>html`<div class="f"><label for="rn-${n}">${v.n}</label><input id="rn-${n}" data-net="${n}" placeholder="usuario, sin @" autocapitalize="off" value="${x.nets?.[n]||''}"></div>`)}</div><div class="f"><label for="rO">Notas</label><textarea id="rO">${x.notes||''}</textarea></div><footer><button class="pri">Guardar competidor</button>${r?html`<button type="button" class="danger" data-act="rDel" data-id="${r.id}">Eliminar</button>`:''}<button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function measureDlg(r){open(html`<form id="mf" data-id="${r.id}"><h2 id="dlgT">Seguidores de ${r.name} hoy</h2><p class="muted">Abre cada perfil y copia el número. Con varias fechas verás su crecimiento.</p><div class="g2">${Object.entries(r.nets||{}).map(([n,u])=>html`<div class="f"><label for="mm-${n}">${NETS[n].n} <a href="${NETS[n].url(encodeURI(u))}" target="_blank" rel="noopener">abrir</a></label><input id="mm-${n}" data-net="${n}" type="number" min="0" inputmode="numeric"></div>`)}</div><footer><button class="pri">Guardar medición</button><button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function snipDlg(s){const x=s||{title:'',text:'',brandId:cur()?.id||''};open(html`<form id="sf" data-id="${s?.id||''}"><h2 id="dlgT">${s?'Editar texto':'Guardar un texto'}</h2><div class="g2"><div class="f"><label for="sT">Nombre</label><input id="sT" required value="${x.title}"></div><div class="f"><label for="sB">Perfil</label><select id="sB">${opt([['','Todos'],...S.brands.map(b=>[b.id,b.name])],x.brandId||'')}</select></div></div><div class="f"><label for="sX">Texto</label><textarea id="sX" required>${x.text}</textarea></div><footer><button class="pri">Guardar texto</button>${s?html`<button type="button" class="danger" data-act="sDel" data-id="${s.id}">Eliminar</button>`:''}<button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+// acepta usuario o enlace pegado
+const handle=(v,n)=>{v=v.trim();const u=v.match(/^(?:https?:\/\/)?(?:[\w-]+\.)*(?:instagram|facebook|tiktok|youtube|linkedin|x|twitter|threads|pinterest|bsky)\.(?:com|net|app)\/(.+)$/i);if(u){v=u[1].split(/[?#]/)[0].replace(/\/+$/,'').replace(/^(channel|c|user|profile)\//,'');if(n!=='linkedin')v=v.split('/')[0]}return v.replace(/^@/,'')};
+const netVals=f=>Object.fromEntries($$('[data-net]',f).map(i=>[i.dataset.net,handle(i.value,i.dataset.net)]).filter(x=>x[1]));
+D.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,id=f.dataset.id||null,v=i=>$('#'+i).value.trim();try{
+ if(f.id==='bf'){const o=id?strip(brand(id)):{created:Date.now(),auto:[]};const nets=netVals(f);await save('brands',id,{...o,name:v('bN'),color:v('bC'),tz:v('bT'),about:v('bA'),kids:$('#bK').checked,nets,auto:o.auto||[]})}
+ else if(f.id==='rf'){const o=id?strip(S.rivals.find(r=>r.id===id)):{brandId:cur().id,days:{}};await save('rivals',id,{...o,name:v('rN'),nets:netVals(f),notes:v('rO')})}
+ else if(f.id==='mf'){const r=strip(S.rivals.find(x=>x.id===id)),m=Object.fromEntries($$('[data-net]',f).filter(i=>i.value!=='').map(i=>[i.dataset.net,+i.value]));if(!Object.keys(m).length)return toast('Escribe al menos un número.');const k=iso(new Date()).replaceAll('-','');r.days={...r.days,[k]:{...r.days?.[k],...m}};await save('rivals',id,r)}
+ else if(f.id==='sf')await save('snips',id,{title:v('sT'),text:v('sX'),brandId:v('sB')});else return;
+ close();toast('Guardado')}catch(x){fail(x)}});
+
+/* ---------- Claude ---------- */
+const who=b=>`Marca: ${b.name}. ${b.about?'Sobre la marca: '+b.about:'No hay descripción de la marca; no inventes datos concretos sobre ella.'} Redes: ${netsOf(b).map(n=>NETS[n].n).join(', ')||'ninguna'}. País e idioma: Colombia, español.`;
+const RULES='Escribe en español latino natural, con frases completas y concretas. No inventes cifras, clientes, premios, precios ni testimonios. Sin emojis salvo que el texto original los tenga.';
+// sin servicio de IA de pago: se copia la petición y se abre Claude
+function ask(t,q,back){open(html`<form id="${back?'pp':'aq'}"><h2 id="dlgT">${t}</h2><ol><li>Copia la petición y pégala en una conversación de Claude.</li>${back?html`<li>Copia su respuesta y pégala abajo.</li>`:''}</ol><div class="row"><button type="button" class="pri" data-act="cpAsk">Copiar petición</button><a class="btn" href="https://claude.ai/new" target="_blank" rel="noopener">Abrir Claude</a></div><details><summary>Ver la petición</summary><p class="out small" id="askT">${q}</p></details>${back?html`<div class="f"><label for="ppT">Respuesta de Claude</label><textarea id="ppT"></textarea></div>`:''}<p id="eM" class="small" role="status"></p><footer>${back?html`<button type="button" data-act="planPaste">Ver el plan</button>`:''}${E?html`<button type="button" data-act="back">Volver a la publicación</button>`:''}<button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function eAI(){read();const p=E,b=brand(p.brandId);if(!p.text.trim()&&!p.title&&!p.notes)return msg('Escribe de qué trata en el cuadro de texto.',1);store.set('borrador',p);ask('Pedirle el texto a Claude',`${RULES}\n${who(b)}\nFormato: ${p.kind}. Título o tema: ${p.title||'-'}. Notas: ${p.notes||'-'}.\nTexto actual:\n"""${p.text}"""\nEscribe el texto final de la publicación: primera línea que detenga el scroll, desarrollo breve y un llamado a la acción. Dame una versión para cada red, respetando su límite: ${p.nets.map(n=>`${NETS[n].n} (${NETS[n].max})`).join(', ')}.`)}
+function plan(){const b=cur(),goal=$('#pGoal').value.trim()||'crecer en seguidores y alcance',N=+$('#pNum').value,days=+$('#pDays').value;store.set('meta',goal);S.plan={b:b.id};
+ const ns=pickable(b),hs=ns.filter(n=>auto(b,n)&&EV[n]).map(n=>{const d=best(b,n);return d&&d.N>=8?`${n}: ${d.all.sort((a,z)=>z.v-a.v).slice(0,6).map(x=>`${DOW[x.d-1]} ${x.h}h`).join(', ')}`:''}).filter(Boolean).join('; '),st=add(new Date(),1);
+ ask('Plan de contenido',`${RULES}\n${who(b)}\nObjetivo: ${goal}.\nHoy es ${iso(new Date())}. Crea ${N} publicaciones entre ${iso(st)} y ${iso(add(st,days-1))}, bien repartidas y variadas (educar, mostrar proceso, prueba, conversación, oferta). ${hs?'Mejores horas medidas: '+hs+'.':'Usa horas razonables.'}\nResponde solo JSON, una lista: [{"when":"YYYY-MM-DDTHH:MM","nets":["${ns.join('","')}"],"kind":"POST|REEL|STORY","title":"tema en 3 a 8 palabras","text":"texto final listo para publicar","notes":"qué grabar o diseñar"}]. En nets usa solo las redes adecuadas para esa pieza, de esa lista.`,1)}
+function planPaste(){const b=brand(S.plan?.b)||cur(),ns=pickable(b),t=$('#ppT').value;let r;try{r=JSON.parse(t.slice(t.indexOf('['),t.lastIndexOf(']')+1))}catch{}
+ const l=(Array.isArray(r)?r:[]).filter(x=>/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x?.when)&&x.text).map(x=>({when:x.when.slice(0,16),nets:(Array.isArray(x.nets)?x.nets:[]).filter(n=>ns.includes(n)),kind:['POST','REEL','STORY'].includes(x.kind)?x.kind:'POST',title:String(x.title||'').slice(0,100),text:String(x.text),notes:String(x.notes||'')}));
+ if(!l.length)return msg('No encontré un plan en ese texto. Pega la respuesta completa de Claude.',1);S.plan={b:b.id,l};close();paint(true)}
+function diag(){const b=cur(),ns=(b.auto||[]).filter(n=>mt&&EV[n]);if(!ns.length)return toast('Conecta primero Instagram, Facebook o YouTube en este perfil.');ns.forEach(n=>{loadEvo(b,n);loadCont(b,n)});if(Object.keys(S.busy).some(k=>/^(evo|cont)\|/.test(k)))return toast('Estoy leyendo tus números. Pulsa otra vez en unos segundos.');
+ const data=ns.map(n=>{const s=stats(b,n,30);return{red:n,seguidores:s.f,cambio:s.df,vistas:s.v,interacciones:s.i,contenido:(S.data[`cont|${b.id}|${n}`]?.v||[]).slice(0,15).map(x=>({fecha:x.d,tipo:x.k,texto:String(x.t||'').slice(0,100),vistas:x.v,interacciones:x.i}))}});
+ ask('Diagnóstico de tus redes',`${RULES}\n${who(b)}\nDatos reales de los últimos 30 días (null significa que no hay dato, no que sea cero): ${JSON.stringify(data)}\nHaz un diagnóstico corto: qué está pasando, la causa más probable según los datos y las tres acciones de mayor impacto para las próximas dos semanas, cada una con una cantidad medible. Si faltan datos, dilo.`)}
+const research=r=>ask('Investigar a '+r.name,`Investiga en la web la presencia pública en redes de esta empresa o creador: ${r.name}. Usuarios: ${Object.entries(r.nets||{}).map(([n,u])=>NETS[n].n+' '+u).join(', ')||'desconocidos'}. En español y en menos de 250 palabras: qué ofrece, qué temas y formatos publica, con qué frecuencia si se puede comprobar, qué hace bien y qué espacio deja libre. Da cifras solo si salen de una fuente y di su fecha.`);
+
+/* ---------- conexiones ---------- */
+const RED=location.origin+location.pathname;
+const b64=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),unb=t=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
+const EXEC=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const hola=()=>motor('hola').then(v=>info_=v,e=>info_={e:why(e)}).then(()=>paint());
+async function pair(m){const v=await motor('hola',{},m);const d=local(),l=COLS.flatMap(c=>Object.entries(d[c]||{}).map(([id,data])=>({col:c,id,data})));if(l.length)await motor('puts',{l},m);mt=m;info_=v;store.set('motor',m);store.set('datos',null);store.set('nueva',null);await sync();paint(true)}
+const setNets=async(b,on)=>{const o=strip(brand(b));o.on={...o.on,...on};o.auto=[...new Set([...(o.auto||[]),...Object.keys(on)])];o.nets={...o.nets};for(const n in on){if(n==='instagram')o.nets[n]=on[n].n;else if(on[n].id)o.nets[n]=on[n].id}await save('brands',b,o)};
+function pagesDlg(b,l){open(html`<form><h2 id="dlgT">¿Qué página es de ${brand(b).name}?</h2>${l.length?html`<div class="list">${l.map(p=>html`<div class="item"><div><h3>${p.n}</h3><p class="small muted">${p.ig?'Instagram: '+p.ig:'Sin Instagram profesional vinculado'}</p></div><button type="button" class="pri" data-act="choose" data-id="${b}" data-p="${p.id}">Usar esta</button></div>`)}</div>`:html`<p>Facebook no mostró ninguna página. Vuelve a entrar y marca las páginas que quieres usar.</p>`}<p id="eM" class="small" role="status"></p><footer><button type="button" data-act="login" data-net="instagram" data-id="${b}">Entrar otra vez con Facebook</button><button type="button" class="lnk end" data-act="close">Cerrar</button></footer></form>`)}
+function login(net,id){const a=APP[net],k=info_?.apps?.find(x=>x.n===a);if(!k){location.hash='conectar';return toast(`Falta registrar la aplicación de ${NETS[net].n}.`)}
+ const st=crypto.randomUUID();store.set('oauth',{st,net:a,b:id,t:Date.now()});const q={client_id:k.id,redirect_uri:RED,state:st,response_type:'code'};
+ const u={meta:['https://www.facebook.com/dialog/oauth',k.config?{config_id:k.config,override_default_response_type:'true'}:{scope:'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,instagram_manage_insights,business_management'}],youtube:['https://accounts.google.com/o/oauth2/v2/auth',{scope:'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',access_type:'offline',prompt:'consent select_account'}],linkedin:['https://www.linkedin.com/oauth/v2/authorization',{scope:'openid profile w_member_social'}]}[a];
+ location.href=u[0]+'?'+new URLSearchParams({...q,...u[1]})}
+// vuelve de la red con un código de un solo uso
+async function back(){const q=new URLSearchParams(location.search);if(!q.has('state'))return;const o=store.get('oauth');store.set('oauth',null);history.replaceState(null,'',RED+'#marcas');route();
+ if(!o||o.st!==q.get('state')||Date.now()-o.t>9e5||!brand(o.b))return toast('Esa conexión ya no es válida. Pulsa «Conectar» otra vez.');if(!q.get('code'))return toast('No se dio el permiso: '+(q.get('error_description')||q.get('error')||'cancelado').slice(0,200));
+ toast('Terminando la conexión…');try{const r=await motor('link',{net:o.net,b:o.b,code:q.get('code'),redirect:RED});if(r.pages)pagesDlg(o.b,r.pages);else{await setNets(o.b,r);toast('Red conectada')}}catch(e){toast(why(e))}}
+async function gsCode(){const t=await(await fetch('motor.txt')).text();let k=store.get('nueva');if(!k){k=[...crypto.getRandomValues(new Uint8Array(24))].map(x=>x.toString(16).padStart(2,'0')).join('');store.set('nueva',k)}return t.replace("'__CLAVE__'",`'${k}'`)}
+// Safari exige pedir el portapapeles dentro del clic
+const copyLate=p=>{if(window.ClipboardItem&&navigator.clipboard?.write)return navigator.clipboard.write([new ClipboardItem({'text/plain':p.then(t=>new Blob([t],{type:'text/plain'}))})]).then(()=>toast('Copiado'),()=>p.then(copy));return p.then(copy)};
+const X={cpT(d){copy(d.t)},cpAsk(){copy($('#askT').textContent)},pv(d){S.pv=d.n;read();$('#pv').innerHTML=preview().s},
+ cpMotor(){copyLate(gsCode())},cpPerm(){copyLate(fetch('motor-permisos.json').then(r=>r.text()))},
+ pairLink(){copy(RED+'#motor='+b64(mt));toast('Enlace copiado. Da acceso total a tu gestor: envíatelo solo a ti.')},
+ unpair(d,b){if(b.dataset.sure){mt=null;info_=null;store.set('motor',null);sync().then(()=>paint(true))}else{b.dataset.sure=1;b.textContent='Confirmar. Tus datos siguen en Google'}},
+ async link(d){if(!mt){location.hash='conectar';return}if(APP[d.net]==='meta'){try{return pagesDlg(d.id,(await motor('pages')).pages)}catch{}}login(d.net,d.id)},login(d){login(d.net,d.id)},
+ async choose(d,b){b.disabled=true;try{await setNets(d.id,await motor('choose',{b:d.id,page:d.p}));close();toast('Red conectada')}catch(e){b.disabled=false;msg(why(e),1)}},
+ async unlink(d,b){if(!b.dataset.sure){b.dataset.sure=1;b.textContent=APP[d.net]==='meta'?'Confirmar (Instagram y Facebook)':'Confirmar';return}try{await motor('unlink',{b:d.id,net:APP[d.net]});const o=strip(brand(d.id)),g=Object.keys(APP).filter(n=>APP[n]===APP[d.net]);o.auto=o.auto.filter(n=>!g.includes(n));g.forEach(n=>delete o.on?.[n]);await save('brands',d.id,o);toast('Desconectada')}catch(e){toast(why(e))}},
+ async seedOk(d,b){b.disabled=true;try{for(const x of S.seed){const{id,...o}=x;if(!brand(id))await save('brands',id,{color:'#1d2bd8',about:'',nets:{},auto:[],tz:'America/Bogota',created:Date.now(),...o})}close();toast('Perfiles agregados')}catch(e){fail(e);b.disabled=false}},
+ async motorOk(d,b){b.disabled=true;try{await pair(S.nm);close();toast('Conectado')}catch(e){msg(why(e),1);b.disabled=false}}};
+
+/* ---------- descargas ---------- */
+function dlSave(filename,data){const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function csv(n){const b=cur(),s=stats(b,n,S.range),ms=[...EV[n]],q=v=>`"${String(v??'').replaceAll('"','""').replace(/^([=+\-@])/,"'$1")}"`;const c=S.data[`cont|${b.id}|${n}`]?.v||[];
+ dlSave(`${slug(b.name)}-${n}-${iso(new Date())}.csv`,'\ufeff'+['Fecha,'+ms.map(m=>ML[m]).join(','),...s.ks.map(k=>[parseD(k),...ms.map(m=>s.all[k][m]??'')].join(',')),'','Fecha,Tipo,Contenido,Vistas,Alcance,Interacciones,Enlace',...c.map(x=>[x.d,x.k,q(x.t),x.v??'',x.r??'',x.i??'',q(x.u)].join(','))].join('\r\n'))}
+function ics(){const l=mine(S.posts).filter(p=>p.when&&['listo','borrador'].includes(p.status)&&p.when>nowIn(tzOf(brand(p.brandId))));if(!l.length)return toast('No hay publicaciones futuras por publicar a mano.');const t=s=>String(s).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,'\\$&'),u=d=>d.toISOString().replace(/[-:]|\.\d+/g,'');
+ dlSave('publicaciones.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestor de redes//ES',...l.flatMap(p=>{const b=brand(p.brandId),d=new Date(p.when+':00'+offset(p.when,tzOf(b)));return['BEGIN:VEVENT','UID:'+p.id+'@gestor-de-redes','DTSTAMP:'+u(new Date()),'DTSTART:'+u(d),'DTEND:'+u(new Date(+d+9e5)),'SUMMARY:'+t(`Publicar ${b?.name||''}: ${(p.title||p.text).slice(0,60)}`),'DESCRIPTION:'+t(p.text),'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Publicar','END:VALARM','END:VEVENT']}),'END:VCALENDAR'].join('\r\n'))}
+
+/* ---------- acciones ---------- */
+const twice=(b,t)=>{if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent=t;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='Eliminar'}},5000);return false};
+const del=async(c,id)=>{try{await erase(c,id);close();toast('Eliminado')}catch(e){fail(e)}};
+const post=id=>S.posts.find(p=>p.id===id),copyP=p=>JSON.parse(JSON.stringify({alt:{},media:[],nets:[],text:'',kind:'POST',...p}));
+const A={
+ new(d){if(!S.brands.length){location.hash='marcas';return brandDlg()}const w=d.day?d.day+'T10:00':'';editor(blank({when:w,status:d.st||'borrador'}))},
+ edit(d){editor(copyP(post(d.id)))},close(){store.set('borrador',null);close()},
+ pub(d){publish(post(d.id))},cpNet(d){copy(textFor(post(d.id),d.n))},cp(d){copy(S.snips.find(s=>s.id===d.id).text)},
+ async done(d){try{const p=strip(post(d.id));p.status='publicado';p.up=Date.now();await save('posts',d.id,p);if(D.open)close();toast('Marcada como publicada')}catch(e){fail(e)}},
+ eNet(d){read();const i=E.nets.indexOf(d.n);i<0?E.nets.push(d.n):E.nets.splice(i,1);const y=D.scrollTop;editor(E);D.scrollTop=y;$(`[data-act=eNet][data-n=${d.n}]`,D)?.focus({preventScroll:true})},
+ eSave(d){saveE(d.st)},eFileDel(d){read();E.files=E.files.filter(f=>f.id!==d.id);editor(E)},dlFile,eSend:askSend,eUndo(){$('#eT').value=E.prev;read();count();msg('Recuperé el texto anterior.')},back(){editor(E)},send(d,b){send(b,d.now)},eNow(){askSend(1)},eAI(d){eAI(d.k)},planPaste,...X,
+ eDup(){read();const{id,done,job,errs,at,files,...p}=copyP(E);editor({...p,status:'borrador'});msg('Es una copia. Cambia la fecha y guárdala.')},
+ eDel(d,b){if(twice(b,E.done?.youtube&&E.status==='programado'?'Eliminar (el video sigue en YouTube)':'Confirmar eliminación')){store.set('borrador',null);del('posts',E.id)}},
+ brand(d){brandDlg(brand(d.id))},rival(d){if(cur())rivalDlg(S.rivals.find(r=>r.id===d.id))},measure(d){measureDlg(S.rivals.find(r=>r.id===d.id))},snip(d){snipDlg(S.snips.find(s=>s.id===d.id))},
+ bDel(d,b){if(S.posts.some(p=>p.brandId===d.id&&p.status!=='publicado'))return toast('Este perfil tiene publicaciones pendientes. Elimínalas primero.');if(twice(b,'Confirmar eliminación'))del('brands',d.id)},
+ rDel(d,b){if(twice(b,'Confirmar eliminación'))del('rivals',d.id)},sDel(d,b){if(twice(b,'Confirmar eliminación'))del('snips',d.id)},
+ pick(d){setBrand(d.id)},net(d){S.net=d.n;paint(true)},metric(d){S.metric=d.m;paint(true)},refresh(d){refresh(d.k)},
+ nav(d){const n=+d.n;S.cur=!n?new Date():S.mode==='semana'?add(S.cur,7*n):new Date(S.cur.getFullYear(),S.cur.getMonth()+n,1);paint()},mode(){S.mode=S.mode==='mes'?'semana':'mes';store.set('modoCal',S.mode);paint()},
+ slot(d){const b=cur();let x=day(nowIn(tzOf(b)));while((x.getDay()||7)!=d.d||`${iso(x)}T${pad(d.h)}:00`<=nowIn(tzOf(b)))x=add(x,1);editor(blank({when:`${iso(x)}T${pad(d.h)}:00`}))},
+ async inspire(d){try{await save('posts',null,strip(blank({status:'idea',text:'',title:'Inspirada en un competidor',notes:'Referencia: '+d.t,up:Date.now()})));toast('Guardada en Ideas')}catch(e){fail(e)}},
+ plan,diag,research(d){research(S.rivals.find(r=>r.id===d.id))},
+ planDel(d){S.plan.l.splice(+d.i,1);if(!S.plan.l.length)S.plan=null;paint()},
+ async planSave(d,b){b.disabled=true;const pl=S.plan;try{while(pl.l.length){const x=pl.l[0];await save('posts',null,strip({...blank(),...x,brandId:pl.b,status:'borrador',up:Date.now()}));pl.l.shift()}S.plan=null;toast('Borradores guardados en el calendario');location.hash='calendario'}catch(e){fail(e);paint()}},
+ csv(d){csv(d.n)},ics};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&A[b.dataset.act]){e.preventDefault();A[b.dataset.act](b.dataset,b)}});
+$('#newPost').addEventListener('click',()=>{const d=store.get('borrador');if(d&&d.text!==undefined&&brand(d.brandId)&&(!d.id||post(d.id))){editor(copyP(d));msg('Recuperé lo que no habías guardado. «Cerrar» lo descarta.')}else A.new({})});
+const setBrand=v=>{S.brand=v;store.set('marca',v);paint(true)};
+$('#main').addEventListener('change',e=>{if(e.target.id==='range'){S.range=+e.target.value;paint(true)}if(e.target.id==='fst'){S.st=e.target.value;paint(true)}});
+$('#main').addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const p=e.target.selectionStart;paint(true);const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
+let drag=null;const M=$('#main');
+M.addEventListener('dragstart',e=>{drag=e.target.closest?.('.pill')?.dataset.id});
+M.addEventListener('dragover',e=>{const d=e.target.closest('.day');$$('.drop').forEach(x=>x!==d&&x.classList.remove('drop'));if(d&&drag){e.preventDefault();d.classList.add('drop')}});
+M.addEventListener('dragend',()=>{drag=null;$$('.drop').forEach(x=>x.classList.remove('drop'))});
+M.addEventListener('drop',async e=>{const d=e.target.closest('.day'),p=post(drag);drag=null;if(!d||!p||!movable(p))return;e.preventDefault();try{const o=strip(p);o.when=d.dataset.day+p.when.slice(10);if(o.status==='programado'){o.at=stamp(o.when,tzOf(brand(o.brandId)));if(o.at<Date.now())return toast('Ese día ya pasó.')}await save('posts',p.id,o);toast('Movida al '+fecha(day(o.when),{day:'numeric',month:'long'}))}catch(x){fail(x)}});
+const route=()=>{const h=location.hash.slice(1);S.view=V[h]?h:'resumen';paint(true);const n=$('#nav'),c=$('[aria-current]',n);if(c)n.scrollLeft=c.offsetLeft-n.offsetLeft-16;scrollTo(0,0)};
+addEventListener('hashchange',route);
+
+/* ---------- arranque ---------- */
+$('#main').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,b=$('button.pri',f);b.disabled=true;try{
+ if(f.id==='pair'){const u=$('#mUrl').value.trim(),k=store.get('nueva');if(!EXEC.test(u))throw{message:'La dirección debe empezar por https://script.google.com/macros/s/ y terminar en /exec.'};if(!k)throw{message:'Copia primero el código del motor desde esta página.'};await pair({url:u,k});toast('Motor encendido');return}
+ if(f.dataset.app){const n=f.dataset.app;await motor('app',{net:n,id:$('#ai-'+n).value.trim(),secret:$('#as-'+n).value.trim(),config:$('#ac-'+n)?.value.trim()});document.activeElement?.blur();await hola();toast('Guardada en tu motor')}
+}catch(x){toast(why(x))}b.disabled=false});
+function gift(){const m=location.hash.match(/^#(perfiles|motor)=([\w-]+)$/);if(!m)return;history.replaceState(null,'',RED);let v;try{v=unb(m[2])}catch{return toast('El enlace está incompleto.')}
+ if(m[1]==='perfiles'&&Array.isArray(v)){S.seed=v.filter(x=>x&&/^[\w-]+$/.test(x.id)&&x.name&&!brand(x.id));if(S.seed.length)open(html`<form><h2 id="dlgT">¿Agregar estos ${S.seed.length} perfiles?</h2><div class="who">${S.seed.map(b=>html`<span style="--c:${shade(b.color,0)}"><i class="ini">${ini(b.name)}</i>${b.name}</span>`)}</div><footer><button type="button" class="pri" data-act="seedOk">Agregar perfiles</button><button type="button" class="lnk end" data-act="close">Cancelar</button></footer></form>`)}
+ if(m[1]==='motor'){if(!EXEC.test(v?.url)||!v.k)return toast('El enlace no es válido.');if(mt)return toast('Este navegador ya tiene un motor.');S.nm={url:v.url,k:v.k};open(html`<form><h2 id="dlgT">¿Usar tu motor en este navegador?</h2><p>Continúa solo si este enlace lo copiaste tú desde tu gestor.</p><p id="eM" class="small" role="status"></p><footer><button type="button" class="pri" data-act="motorOk">Usar mi motor</button><button type="button" class="lnk end" data-act="close">Cancelar</button></footer></form>`)}}
+addEventListener('hashchange',gift);
+async function start(){
+ if(!/^#(perfiles|motor)=/.test(location.hash))route();else paint(true);const t=setTimeout(()=>{S.late=true;paint()},10000);
+ try{await sync()}catch(e){S.loadErr=why(e);clearTimeout(t);return paint(true)}clearTimeout(t);paint(true);gift();
+ if(mt)await hola();await back();
+ setInterval(()=>{if(document.hidden||D.open||drag)return;mt?sync().then(()=>paint(),()=>{}):S.view==='resumen'&&paint()},60000)}
+start();
+}

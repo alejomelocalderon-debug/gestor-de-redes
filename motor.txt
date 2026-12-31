@@ -1,0 +1,273 @@
+/**
+ * Motor del Gestor de redes. Vive en tu cuenta de Google y no cobra nada.
+ * Guarda tus publicaciones en un archivo de tu Drive y las publica a su hora.
+ * Las claves de las redes quedan en las propiedades de este proyecto, que solo tú puedes abrir.
+ */
+const CLAVE = '__CLAVE__';
+const G = 'https://graph.facebook.com/', YT = 'https://www.googleapis.com/youtube/v3/', DR = 'https://www.googleapis.com/drive/v3/files', DU = 'https://www.googleapis.com/upload/drive/v3/files';
+const COLS = ['brands', 'posts', 'rivals', 'snips', 'hist'];
+const props = () => PropertiesService.getScriptProperties();
+const getP = k => { const v = props().getProperty(k); return v ? JSON.parse(v) : null; };
+const setP = (k, v) => v == null ? props().deleteProperty(k) : props().setProperty(k, JSON.stringify(v));
+
+/* Ejecuta esta función una vez: pide tu permiso y enciende el reloj de publicación. */
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('revisar').timeBased().everyMinutes(5).create();
+  dbId_();
+  console.log('Listo. Ahora pulsa Implementar, Nueva implementación, Aplicación web.');
+}
+
+function doGet() { return ContentService.createTextOutput('El motor del Gestor de redes está encendido.'); }
+function doPost(e) {
+  let r;
+  try {
+    const q = JSON.parse(e.postData.contents);
+    if (CLAVE.length < 20 || q.k !== CLAVE) throw new Error('La clave no coincide con la de este motor.');
+    if (!Object.prototype.hasOwnProperty.call(API, q.a)) throw new Error('El motor no conoce esa acción. Actualiza su código.');
+    r = { ok: true, v: API[q.a](q) };
+  } catch (x) { r = { ok: false, e: String(x.message || x) }; }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- red ---------- */
+function http_(url, o) {
+  o = Object.assign({ muteHttpExceptions: true }, o || {});
+  const r = UrlFetchApp.fetch(url, o), code = r.getResponseCode();
+  if (o.raw && code < 300) return r;
+  let j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (x) { }
+  if (code >= 300 || j.error) {
+    const m = j.error_description || (j.error && (j.error.error_user_msg || j.error.message)) || j.message || (typeof j.error === 'string' ? j.error : '') || 'La red respondió con el código ' + code;
+    throw new Error(String(m).slice(0, 300));
+  }
+  return j;
+}
+const qs_ = o => Object.keys(o).filter(k => o[k] != null).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
+const gg_ = (path, token, o) => http_(G + path + '?' + qs_(Object.assign({ access_token: token }, o)));
+const gp_ = (path, token, payload) => http_(G + path, { method: 'post', payload: Object.assign({ access_token: token }, payload) });
+const mine_ = () => ({ Authorization: 'Bearer ' + ScriptApp.getOAuthToken() });
+
+/* ---------- datos en Drive ---------- */
+function dbId_() {
+  let id = getP('db');
+  if (!id) {
+    id = http_(DR, { method: 'post', contentType: 'application/json', headers: mine_(), payload: JSON.stringify({ name: 'Gestor de redes (datos).json', mimeType: 'application/json' }) }).id;
+    setP('db', id); write_({});
+  }
+  return id;
+}
+function read_() { const d = http_(DR + '/' + dbId_() + '?alt=media', { headers: mine_() }); COLS.forEach(c => d[c] = d[c] || {}); return d; }
+function write_(d) { http_(DU + '/' + getP('db') + '?uploadType=media', { method: 'patch', contentType: 'application/json', headers: mine_(), payload: JSON.stringify(d) }); }
+function mut_(fn) {
+  dbId_();
+  const l = LockService.getScriptLock(); l.waitLock(25000);
+  try { const d = read_(), r = fn(d); write_(d); return r; } finally { l.releaseLock(); }
+}
+const file_ = id => http_(DR + '/' + id + '?alt=media', { headers: mine_(), raw: true }).getBlob();
+
+/* ---------- conexiones ---------- */
+const key_ = net => { const k = getP('app:' + net); if (!k) throw new Error('Falta guardar los datos de la aplicación de esta red.'); return k; };
+const tok_ = (net, b) => { const t = getP('tok:' + net + ':' + b); if (!t) throw new Error('Esta red no está conectada en este perfil.'); return t; };
+const form_ = (url, p) => http_(url, { method: 'post', payload: p });
+function ytToken_(b) {
+  const k = key_('youtube'), t = tok_('youtube', b);
+  return form_('https://oauth2.googleapis.com/token', { client_id: k.id, client_secret: k.secret, refresh_token: t.refresh, grant_type: 'refresh_token' }).access_token;
+}
+const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
+
+const API = {
+  hola: () => ({ v: 1, apps: ['meta', 'youtube', 'linkedin'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto') }),
+  load: () => read_(),
+  put: q => mut_(d => {
+    if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
+    const id = q.id || Utilities.getUuid(), old = d[q.col][id];
+    if (q.col === 'posts' && old) {
+      if (Object.keys(old.job || {}).some(n => old.job[n] === 'enviando')) throw new Error('Se está publicando en este momento. Espera unos minutos.');
+      ['done', 'job'].forEach(k => { if (old[k]) q.data[k] = Object.assign({}, old[k], q.data[k]); });
+      if (q.retry) { q.data.job = {}; q.data.errs = {}; }
+    }
+    d[q.col][id] = q.data; return id;
+  }),
+  puts: q => mut_(d => { q.l.forEach(x => { if (COLS.indexOf(x.col) >= 0 && !d[x.col][x.id]) d[x.col][x.id] = x.data; }); return true; }),
+  del: q => { const p = mut_(d => { const o = d[q.col][q.id]; delete d[q.col][q.id]; if (q.col === 'brands') ['meta', 'youtube', 'linkedin'].forEach(n => setP('tok:' + n + ':' + q.id, null)); return o; }); if (q.col === 'posts' && p) clean_(p); return true; },
+  app: q => { if (!/^\S+$/.test(q.id) || !/^\S+$/.test(q.secret)) throw new Error('Pega el identificador y la clave secreta sin espacios.'); setP('app:' + q.net, { id: q.id, secret: q.secret, config: q.config || '' }); return true; },
+  subir: () => ({ token: ScriptApp.getOAuthToken() }),
+  ytoken: q => ytToken_(q.b),
+  // cambia el código que devuelve la red por un permiso duradero
+  link: q => {
+    const k = key_(q.net), base = { client_id: k.id, client_secret: k.secret, redirect_uri: q.redirect, code: q.code };
+    if (q.net === 'meta') {
+      const s = http_(G + 'oauth/access_token?' + qs_(base)).access_token;
+      const u = http_(G + 'oauth/access_token?' + qs_({ grant_type: 'fb_exchange_token', client_id: k.id, client_secret: k.secret, fb_exchange_token: s })).access_token;
+      setP('meta:user', u); return API.pages();
+    }
+    if (q.net === 'youtube') {
+      const t = form_('https://oauth2.googleapis.com/token', Object.assign({ grant_type: 'authorization_code' }, base));
+      if (!t.refresh_token) throw new Error('Google no entregó un permiso duradero. Conecta el canal otra vez.');
+      const c = (yt_('channels', t.access_token, { part: 'snippet,contentDetails', mine: true }).items || [])[0];
+      if (!c) throw new Error('Esa cuenta de Google no tiene un canal de YouTube.');
+      setP('tok:youtube:' + q.b, { refresh: t.refresh_token, id: c.id, up: c.contentDetails.relatedPlaylists.uploads });
+      return { youtube: { id: c.id, n: c.snippet.title } };
+    }
+    if (q.net === 'linkedin') {
+      const t = form_('https://www.linkedin.com/oauth/v2/accessToken', Object.assign({ grant_type: 'authorization_code' }, base));
+      const me = http_('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: 'Bearer ' + t.access_token } });
+      const exp = Date.now() + t.expires_in * 1000;
+      setP('tok:linkedin:' + q.b, { token: t.access_token, sub: me.sub, exp: exp });
+      return { linkedin: { n: me.name, exp: exp } };
+    }
+    throw new Error('Red desconocida.');
+  },
+  pages: () => {
+    const u = getP('meta:user'); if (!u) throw new Error('Entra primero con Facebook.');
+    return { pages: (gg_('me/accounts', u, { fields: 'id,name,instagram_business_account{id,username}', limit: 100 }).data || []).map(p => ({ id: p.id, n: p.name, ig: p.instagram_business_account ? p.instagram_business_account.username : '' })) };
+  },
+  choose: q => {
+    const p = gg_(q.page, getP('meta:user'), { fields: 'id,name,access_token,instagram_business_account{id,username}' }), ig = p.instagram_business_account;
+    if (!p.access_token) throw new Error('Facebook no dio permiso para publicar en esa página.');
+    setP('tok:meta:' + q.b, { page: p.id, token: p.access_token, ig: ig ? ig.id : null });
+    return Object.assign({ facebook: { id: p.id, n: p.name } }, ig ? { instagram: { id: ig.id, n: ig.username } } : {});
+  },
+  unlink: q => { setP('tok:' + q.net + ':' + q.b, null); return true; },
+  evo: q => { const s = snap_(q.b, q.net, 30); mut_(d => merge_(d, q.b + '__' + q.net, s)); return s; },
+  cont: q => cont_(q.b, q.net),
+  rival: q => rival_(q.b, q.net, q.h),
+  ya: () => { revisar(); return true; }
+};
+
+/* ---------- mediciones ---------- */
+const ymd_ = t => Utilities.formatDate(new Date(t), 'America/Bogota', 'yyyyMMdd');
+function merge_(d, id, days) {
+  const h = d.hist[id] = d.hist[id] || { days: {} };
+  Object.keys(days).forEach(k => h.days[k] = Object.assign({}, h.days[k], days[k]));
+  // YouTube entrega el total de vistas: las del día son la diferencia con el día anterior guardado
+  const ks = Object.keys(h.days).sort();
+  ks.forEach((k, i) => { const a = i && h.days[ks[i - 1]].tv, z = h.days[k].tv; if (a != null && a !== 0 && z != null) h.days[k].v = days[k] ? (days[k].v = Math.max(0, z - a)) : Math.max(0, z - a); });
+}
+function snap_(b, net, n) {
+  const hoy = ymd_(Date.now()), o = {}; o[hoy] = {};
+  if (net === 'youtube') {
+    const s = yt_('channels', ytToken_(b), { part: 'statistics', mine: true }).items[0].statistics;
+    o[hoy] = { f: s.hiddenSubscriberCount ? null : +s.subscriberCount, tv: +s.viewCount };
+  } else if (net === 'facebook') {
+    const t = tok_('meta', b); o[hoy] = { f: gg_(t.page, t.token, { fields: 'followers_count' }).followers_count };
+  } else if (net === 'instagram') {
+    const t = tok_('meta', b), S = 86400, now = Math.floor(Date.now() / 1000);
+    o[hoy] = { f: gg_(t.ig, t.token, { fields: 'followers_count' }).followers_count };
+    try {
+      gg_(t.ig + '/insights', t.token, { metric: 'reach', period: 'day', since: now - Math.min(n, 29) * S, until: now }).data[0].values.forEach(v => { const k = ymd_(new Date(v.end_time).getTime() - 1000); o[k] = Object.assign({ r: v.value }, o[k]); });
+      gg_(t.ig + '/insights', t.token, { metric: 'views,total_interactions', period: 'day', metric_type: 'total_value', since: now - S, until: now }).data.forEach(m => { o[hoy][m.name === 'views' ? 'v' : 'i'] = m.total_value.value; });
+    } catch (x) { /* cuentas nuevas aún no tienen estadísticas */ }
+  }
+  return o;
+}
+const ytVids_ = (tk, list) => {
+  const ids = (yt_('playlistItems', tk, { part: 'contentDetails', playlistId: list, maxResults: 25 }).items || []).map(x => x.contentDetails.videoId);
+  return !ids.length ? [] : yt_('videos', tk, { part: 'snippet,statistics', id: ids.join(',') }).items.map(x => ({ k: 'Video', d: x.snippet.publishedAt, t: x.snippet.title, u: 'https://www.youtube.com/watch?v=' + x.id, v: +x.statistics.viewCount || 0, r: null, l: +x.statistics.likeCount || 0, c: +x.statistics.commentCount || 0, i: (+x.statistics.likeCount || 0) + (+x.statistics.commentCount || 0) }));
+};
+function cont_(b, net) {
+  if (net === 'youtube') return ytVids_(ytToken_(b), tok_('youtube', b).up);
+  const t = tok_('meta', b);
+  if (net === 'facebook') return (gg_(t.page + '/published_posts', t.token, { fields: 'message,created_time,permalink_url,shares,likes.summary(true).limit(0),comments.summary(true).limit(0)', limit: 25 }).data || []).map(p => ({ k: 'Publicación', d: p.created_time, t: p.message || '', u: p.permalink_url, v: null, r: null, i: ((p.likes || {}).summary || {}).total_count + ((p.comments || {}).summary || {}).total_count + ((p.shares || {}).count || 0) || 0 }));
+  const f = 'caption,media_product_type,permalink,timestamp,like_count,comments_count';
+  let l; try { l = gg_(t.ig + '/media', t.token, { fields: f + ',insights.metric(views,reach,total_interactions)', limit: 25 }).data; } catch (x) { l = gg_(t.ig + '/media', t.token, { fields: f, limit: 25 }).data; }
+  return (l || []).map(p => { const m = {}; ((p.insights || {}).data || []).forEach(x => m[x.name] = x.values[0].value); return { k: p.media_product_type === 'REELS' ? 'Reel' : 'Publicación', d: p.timestamp, t: p.caption || '', u: p.permalink, v: m.views == null ? null : m.views, r: m.reach == null ? null : m.reach, i: m.total_interactions == null ? (p.like_count || 0) + (p.comments_count || 0) : m.total_interactions }; });
+}
+function rival_(b, net, h) {
+  if (net === 'instagram') {
+    if (!/^[\w.]+$/.test(h)) throw new Error('El usuario de Instagram no es válido.');
+    const t = tok_('meta', b), x = gg_(t.ig, t.token, { fields: 'business_discovery.username(' + h + '){followers_count,media_count,media.limit(25){caption,like_count,comments_count,permalink,timestamp}}' }).business_discovery;
+    return { f: x.followers_count, p: x.media_count, posts: ((x.media || {}).data || []).map(p => ({ d: p.timestamp, t: p.caption || '', u: p.permalink, l: p.like_count == null ? null : p.like_count, c: p.comments_count || 0 })) };
+  }
+  if (net === 'youtube') {
+    const tk = ytToken_(b), c = (yt_('channels', tk, Object.assign({ part: 'statistics,contentDetails' }, /^UC[\w-]{20,}$/.test(h) ? { id: h } : { forHandle: h })).items || [])[0];
+    if (!c) throw new Error('No encontré ese canal de YouTube.');
+    return { f: c.statistics.hiddenSubscriberCount ? null : +c.statistics.subscriberCount, p: +c.statistics.videoCount, posts: ytVids_(tk, c.contentDetails.relatedPlaylists.uploads) };
+  }
+  throw new Error('Esta red no permite medir cuentas ajenas.');
+}
+function daily_() {
+  const hoy = ymd_(Date.now()); if (getP('dia') === hoy) return; setP('dia', hoy);
+  const d = read_(), hs = {}, rs = {}, fin = Date.now() + 150000;
+  Object.keys(d.brands).forEach(b => (d.brands[b].auto || []).filter(n => n !== 'linkedin').forEach(n => { if (Date.now() < fin) try { hs[b + '__' + n] = snap_(b, n, 2); } catch (x) { } }));
+  Object.keys(d.rivals).forEach(id => { const r = d.rivals[id], au = (d.brands[r.brandId] || {}).auto || []; ['instagram', 'youtube'].forEach(n => { if (r.nets && r.nets[n] && au.indexOf(n) >= 0 && Date.now() < fin) try { (rs[id] = rs[id] || {})[n] = rival_(r.brandId, n, r.nets[n]).f; } catch (x) { } }); });
+  mut_(e => { Object.keys(hs).forEach(k => merge_(e, k, hs[k])); Object.keys(rs).forEach(id => { const r = e.rivals[id]; if (r) { r.days = r.days || {}; r.days[hoy] = Object.assign({}, r.days[hoy], rs[id]); } }); });
+}
+
+/* ---------- publicar ---------- */
+const TARDE = 6 * 3600 * 1000;
+function revisar() {
+  const b = getP('ocupado'); if (b && Date.now() - b < 7 * 60000) return;
+  setP('ocupado', Date.now()); setP('visto', Date.now());
+  try {
+    const fin = Date.now() + 200000, posts = read_().posts;
+    Object.keys(posts).filter(id => posts[id].status === 'programado' && posts[id].at <= Date.now()).sort((a, z) => posts[a].at - posts[z].at).forEach(id => { if (Date.now() < fin) one_(id, fin); });
+    if (Date.now() < fin) daily_();
+  } finally { setP('ocupado', null); }
+}
+const upd_ = (id, fn) => mut_(d => { const p = d.posts[id]; if (p) { ['done', 'job', 'errs'].forEach(k => p[k] = p[k] || {}); fn(p); } return p; });
+function one_(id, fin) {
+  // vuelve a leer: pudo cambiar mientras tanto
+  let p = upd_(id, () => { }); if (!p || p.status !== 'programado' || p.at > Date.now()) return;
+  p.nets.filter(n => !p.done[n] && !p.errs[n]).forEach(n => {
+    if (Date.now() > fin) return;
+    let j = p.job[n], err = '', r = null, stop = false;
+    if (j === 'enviando') err = 'El envío se interrumpió. Mira en la red si salió antes de reintentar.';
+    else if (!j && Date.now() - p.at > TARDE) err = 'Se pasó la hora y no la publiqué. Elige otra fecha.';
+    else {
+      upd_(id, x => { if (x.status !== 'programado' || x.at > Date.now()) stop = true; else x.job[n] = 'enviando'; });
+      if (stop) return;
+      try { r = PUB[n] ? PUB[n](p, j) : null; if (!r) throw new Error('Esta red se publica a mano.'); } catch (x) { err = String(x.message || x); }
+    }
+    p = upd_(id, x => { delete x.job[n]; if (err) x.errs[n] = err; else if (r.wait) x.job[n] = r.wait; else x.done[n] = { u: r.u || '', at: Date.now() }; }) || p;
+  });
+  p = upd_(id, x => { if (x.nets.every(n => x.done[n] || x.errs[n])) { x.status = Object.keys(x.errs).length ? 'error' : 'publicado'; x.up = Date.now(); } });
+  if (p && p.status === 'publicado') clean_(p);
+}
+function clean_(p) { (p.files || []).forEach(f => { try { http_(DR + '/' + f.id, { method: 'delete', headers: mine_() }); } catch (x) { } }); }
+const text_ = (p, n) => (p.alt && p.alt[n]) || p.text || '';
+const isVid_ = f => /^video\//.test(f.type);
+const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
+
+const PUB = {
+  facebook: p => {
+    const t = tok_('meta', p.brandId), fs = p.files || [], m = text_(p, 'facebook'), v = fs.filter(isVid_)[0]; let r;
+    if (p.kind === 'STORY') { r = gp_(t.page + '/photo_stories', t.token, { photo_id: photo_(t, fs[0]) }); return { u: 'https://www.facebook.com/' + t.page }; }
+    if (v) r = gp_(t.page + '/videos', t.token, Object.assign({ description: m, source: file_(v.id) }, p.title ? { title: p.title } : {}));
+    else { const o = { message: m }; fs.forEach((f, i) => o['attached_media[' + i + ']'] = JSON.stringify({ media_fbid: photo_(t, f) })); r = gp_(t.page + '/feed', t.token, o); }
+    return { u: 'https://www.facebook.com/' + r.id };
+  },
+  instagram: (p, job) => {
+    const t = tok_('meta', p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let c = job && job.c;
+    if (!t.ig) throw new Error('La página de Facebook no tiene un Instagram profesional vinculado.');
+    const make = o => gp_(t.ig + '/media', t.token, o);
+    // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
+    const img = f => gg_(photo_(t, f), t.token, { fields: 'images' }).images[0].source;
+    const vid = (f, o) => { const x = make(Object.assign({ upload_type: 'resumable' }, o)), b = file_(f.id); http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.getBytes().length) }, payload: b.getBytes() }); return x.id; };
+    if (!c) {
+      if (fs.length > 1) c = make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') }).id;
+      else if (isVid_(fs[0])) c = vid(fs[0], st ? { media_type: 'STORIES' } : { media_type: 'REELS', caption: cap });
+      else c = make(Object.assign({ image_url: img(fs[0]) }, st ? { media_type: 'STORIES' } : { caption: cap })).id;
+    }
+    for (let i = 0; i < 6; i++) {
+      const s = gg_(c, t.token, { fields: 'status_code' }).status_code;
+      if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } return { u: u }; }
+      if (s === 'ERROR' || s === 'EXPIRED') throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración.');
+      Utilities.sleep(8000);
+    }
+    return { wait: { c: c } };
+  },
+  linkedin: p => {
+    const t = tok_('linkedin', p.brandId), H = { Authorization: 'Bearer ' + t.token, 'X-Restli-Protocol-Version': '2.0.0' }, me = 'urn:li:person:' + t.sub;
+    if (t.exp < Date.now()) throw new Error('El permiso de LinkedIn venció. Conéctalo otra vez.');
+    const post = (u, b) => http_('https://api.linkedin.com/v2/' + u, { method: 'post', contentType: 'application/json', headers: H, payload: JSON.stringify(b) });
+    const media = (p.files || []).map(f => {
+      const v = post('assets?action=registerUpload', { registerUploadRequest: { recipes: ['urn:li:digitalmediaRecipe:feedshare-image'], owner: me, serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }).value;
+      http_(v.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl, { method: 'put', contentType: f.type, headers: { Authorization: H.Authorization }, payload: file_(f.id).getBytes(), raw: true });
+      return { status: 'READY', media: v.asset };
+    });
+    const c = { shareCommentary: { text: text_(p, 'linkedin') }, shareMediaCategory: media.length ? 'IMAGE' : 'NONE' }; if (media.length) c.media = media;
+    const r = post('ugcPosts', { author: me, lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': c }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } });
+    return { u: 'https://www.linkedin.com/feed/update/' + r.id };
+  }
+};
