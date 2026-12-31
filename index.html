@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; media-src blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://www.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="icono.svg">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@75..125,600..900&family=Onest:wght@400..700&display=swap">
 <link rel="stylesheet" href="app.css"></head>
 <body>
 <div id="app">
@@ -15,11 +15,13 @@
   <p class="logo">Gestor de redes</p>
   <div id="brands" role="group" aria-label="Perfil"></div>
   <nav id="nav" aria-label="Secciones"></nav>
-  <button id="newPost">Nueva publicación</button>
+  <button id="tema"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg><span>Modo oscuro</span></button>
+  <button id="newPost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nueva publicación</span></button>
 </div>
 <main id="main" tabindex="-1"><p class="muted">Abriendo tu gestor…</p></main>
 </div>
 <dialog id="dlg" aria-labelledby="dlgT"></dialog>
 <div id="toast" role="status" aria-live="polite" popover="manual"></div>
+<script src="vida.js"></script>
 <script src="app.js"></script>
 </body></html>
