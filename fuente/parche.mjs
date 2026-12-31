@@ -1,5 +1,5 @@
 /* Mundo "parche": cada perfil es un muñeco sobre una tarima */
-import {T,TAU,h1,oscuro,claro,mat,M,caja,esf,caps,cil,fondo,tira,rotulo,mide} from './comun.mjs';
+import {T,TAU,h1,oscuro,claro,mat,M,caja,esf,caps,cil,fondo,tira,foto,redonda,rotulo,mide} from './comun.mjs';
 const vivaz=c=>{const h={},k=new T.Color(c);k.getHSL(h);return'#'+k.setHSL(h.h,Math.max(h.s,.6),Math.min(.66,Math.max(h.l,.52))).getHexString()};
 const LETRA='800 34px Rubik,sans-serif';
 export default function parche(ensucia){
@@ -38,7 +38,10 @@ const IGUAL={lente:'camara',fuegos:'estrella',maquina:'libro',gotas:'gota'};
  return{s,cam,bg,vivo,get pick(){return pick},flojo(){l.castShadow=false},
  pon(lst){for(const o of[...g.children])tira(o);OJOS.length=0;pick=[];const N=lst.length;RP=Math.max(3.35,N*1.91/TAU);const K=RP+1.95;Object.assign(l.shadow.camera,{left:-K-2.7,right:K+2.7,top:K+2.7,bottom:-K});l.shadow.camera.updateProjectionMatrix();
   [[K,'#ff5fa2',-.35],[K-.4,'#ffd23f',-.02],[K-.8,'#fff3f9',.18]].forEach(([r,c,y])=>g.add(M(cil(r,r+.1,.4),mat(c,{roughness:.35}),[0,y-.2,0])));const nb=Math.round(K*3.4),lu=new T.InstancedMesh(esf(.13,12),mat('#fff'),nb),mx4=new T.Matrix4;for(let i=0;i<nb;i++){const a=i/nb*TAU;lu.setMatrixAt(i,mx4.makeTranslation(Math.cos(a)*(K+.03),-.38,Math.sin(a)*(K+.03)))}g.add(lu);
-  P=lst.map((p,i)=>{const o=new T.Group,q=new T.Group,ini=OJOS.length;(TOY[p.mas?'mas':IGUAL[p.tipo]||p.tipo]||TOY.arco)(q,vivaz(p.c));o.add(q);const a=i/N*TAU;o.position.set(Math.sin(a)*RP,.18,Math.cos(a)*RP);o.rotation.y=a;g.add(o);const n=p.n?rotulo(p.n,LETRA,p.mas?'#ffcf24':'#fff','#3b1150',ensucia):null,r={p,o,q,n,a,i,j:-9,sig:1+i*.55,oj:OJOS.slice(ini)};q.traverse(m=>{m.userData.r=r;if(m.isMesh)pick.push(m)});if(n){n.position.set(0,-.22,.95);o.add(n);n.userData.r=r;pick.push(n)}return r});
+  P=lst.map((p,i)=>{const o=new T.Group,q=new T.Group,ini=OJOS.length;(TOY[p.mas?'mas':IGUAL[p.tipo]||p.tipo]||TOY.arco)(q,vivaz(p.c));o.add(q);
+   // su foto, como un letrero redondo encima
+   if(p.id&&p.foto){const f=new T.Sprite(new T.SpriteMaterial({map:foto(p.foto,256,256,(x,im)=>{x.fillStyle='#fff';x.beginPath();x.arc(128,128,127,0,TAU);x.fill();redonda(x,im,128,128,112)},ensucia),transparent:true,alphaTest:.05,toneMapped:false}));f.position.y=new T.Box3().setFromObject(q).max.y+.62;f.scale.setScalar(1.15);q.add(f)}
+   const a=i/N*TAU;o.position.set(Math.sin(a)*RP,.18,Math.cos(a)*RP);o.rotation.y=a;g.add(o);const n=p.n?rotulo(p.n,LETRA,p.mas?'#ffcf24':'#fff','#3b1150',ensucia):null,r={p,o,q,n,a,i,j:-9,sig:1+i*.55,oj:OJOS.slice(ini)};q.traverse(m=>{m.userData.r=r;if(m.isMesh)pick.push(m)});if(n){n.position.set(0,-.22,.95);o.add(n);n.userData.r=r;pick.push(n)}return r});
   const e=new T.Group;TOY.estrella(e,'#ffc81f');e.children.slice(1).forEach(c=>e.remove(c));OJOS.splice(-2);est=e;est.position.y=2.2;g.add(M(cil(.12,.2,2.4),mat('#fff'),[0,1.2,0]),est);
   return P},
  elige(r){if(r&&r!==sel)r.j=performance.now()/1e3;sel=r},marco:est=>({w:(RP+(est?1.1:2))*2,h:RP*1.3+2.6,mas:RP*.9}),

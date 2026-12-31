@@ -13,15 +13,17 @@ export default function orbita(ensucia){
  pon(l){for(const o of[...sis.children])tira(o);pick=[];const an=[];for(let q=l.length,k=0;q>0;k++){const c=Math.min(q,[2,4,5][k]||k*2+1);an.push(c);q-=c}RM=RAD(an.length-1);
   for(let k=0;k<an.length;k++){const q=[];for(let i=0;i<=96;i++)q.push(new T.Vector3(Math.cos(i/96*TAU)*RAD(k),0,Math.sin(i/96*TAU)*RAD(k)));sis.add(new T.Line(new T.BufferGeometry().setFromPoints(q),new T.LineBasicMaterial({color:'#ffc9f0',transparent:true,opacity:.45})))}
   let k=0,j=0;P=l.map((p,i)=>{if(j===an[k]){k++;j=0}const rad=RAD(k),r=Math.min(.7+k*.16,1.02)*(1+(i%3)*.07),o=new T.Group,c=p.mas?'#ffd23f':claro(p.c,.25);
-   const tx=p.mas?signo():foto(p.foto,ensucia);tx.wrapS=T.MirroredRepeatWrapping;tx.repeat.x=2;
-   const b=M(esf(r,36),mat('#777',{map:tx,emissiveMap:tx,emissive:'#fff',emissiveIntensity:.72,roughness:.12,envMapIntensity:.35}));o.add(b);
+   // la foto se proyecta de frente: el planeta entero es la foto redonda
+   const tx=p.mas?signo():foto(p.foto,360,360,(x,im)=>x.drawImage(im,0,0,360,360),ensucia),ge=esf(r,36);if(!p.mas){const q=ge.attributes.position,u=ge.attributes.uv;for(let i=0;i<q.count;i++)u.setXY(i,.5+q.getX(i)/r*.49,.5+q.getY(i)/r*.49)}
+   if(p.mas){tx.wrapS=T.MirroredRepeatWrapping;tx.repeat.x=2}
+   const b=M(ge,mat('#777',{map:tx,emissiveMap:tx,emissive:'#fff',emissiveIntensity:.72,roughness:.12,envMapIntensity:.35}));o.add(b);
    o.add(new T.Mesh(esf(r*1.09,32),new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{c:{value:new T.Color(c)}},vertexShader:'varying vec3 q,e;void main(){q=normalize(normalMatrix*normal);vec4 v=modelViewMatrix*vec4(position,1.);e=normalize(-v.xyz);gl_Position=projectionMatrix*v;}',fragmentShader:'varying vec3 q,e;uniform vec3 c;void main(){float f=1.-max(dot(q,e),0.);gl_FragColor=vec4(c*1.6,smoothstep(.35,.8,f)*smoothstep(1.,.86,f));}'})));
    if(i%4===0){const a=new T.Mesh(new T.RingGeometry(r*1.35,r*1.85,72),new T.MeshBasicMaterial({color:claro(p.c,.45),transparent:true,opacity:.75,side:T.DoubleSide}));a.rotation.set(1.25,.3,0);o.add(a)}
    const n=p.n?rotulo(p.n,LETRA,'#1b0b45e8',p.mas?'#ffd23f':'#fff',ensucia):null,z={p,o,b,n,r,rad,i,a:j++*TAU/an[k]+k*.9,v:.17/(1+k*.6)};if(n){n.position.y=-r*1.45;o.add(n);n.userData.r=z;pick.push(n)}b.userData.r=z;pick.push(b);sis.add(o);return z});return P},
  elige(r){sel=r},marco:est=>sel?{w:sel.r*4.4,h:sel.r*3.9,mas:0}:{w:RM*2+(est?.4:1.6),h:RM*1.2+1.4,mas:RM*.35},
  mueve(e){const{dt,tm,mx,my}=e;sol.material.uniforms.t.value=tm;es.rotation.z=tm*.006;g.rotation.y=e.ang*.5;
   if(sel){g.updateMatrixWorld();sel.o.getWorldPosition(obj)}
-  for(const p of P){const en=e.sobre===p;if(!en&&!sel)p.a+=p.v*dt;p.o.position.set(Math.cos(p.a)*p.rad,Math.sin(p.a*2+p.i)*.2,Math.sin(p.a)*p.rad);p.b.rotation.y=-g.rotation.y+Math.sin(tm*.45+p.i)*(p.p.mas?.25:.55);p.b.rotation.x=p.p.mas?-.62:-g.rotation.x*.7;
+  for(const p of P){const en=e.sobre===p;if(!en&&!sel)p.a+=p.v*dt;p.o.position.set(Math.cos(p.a)*p.rad,Math.sin(p.a*2+p.i)*.2,Math.sin(p.a)*p.rad);p.b.rotation.y=-g.rotation.y+Math.sin(tm*.45+p.i)*(sel===p?.12:.27);p.b.rotation.x=sel===p?-.4:-.62;
    let z=en&&!sel?1.22:1;if(sel&&p!==sel){p.o.getWorldPosition(w);if(w.z>obj.z-.4&&Math.abs(w.x-obj.x)<sel.r*4+p.r)z=.001}
    p.o.scale.lerp(w.set(z,z,z),.12);
    if(p.n){p.n.material.opacity=sel?0:1;mide(p.n,en?30:e.est?18:23,cam,e.H,v,p.o.scale.x)}}
