@@ -50,6 +50,7 @@ code{background:var(--soft);padding:3px 6px;border-radius:4px;overflow-wrap:anyw
 .phone img,.phone video,.ph{width:100%;border-radius:8px;display:block;max-height:380px;object-fit:cover;background:var(--soft)}
 .ph{aspect-ratio:1;display:grid;place-items:center;color:var(--mut);font-size:14px;padding:12px;text-align:center;overflow-wrap:anywhere}.tall .ph,.tall img,.tall video{aspect-ratio:9/16}
 .phone .out{max-height:170px;overflow:auto}
+.sec{-webkit-text-security:disc}
 .files{list-style:none;margin:0;padding:0;display:grid;gap:6px}.files li{display:flex;gap:10px;align-items:center}.files span{overflow-wrap:anywhere;flex:1}.files img{width:44px;height:44px;object-fit:cover;border-radius:4px}
 main{padding:28px clamp(16px,3vw,40px) 64px;max-width:1320px;width:100%;outline:0;display:grid;gap:32px;align-content:start}
 .top,.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.top{justify-content:space-between}
