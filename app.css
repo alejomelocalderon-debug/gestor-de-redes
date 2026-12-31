@@ -237,3 +237,4 @@ input[type=file]{border-style:dashed;padding:14px}input[type=file]::file-selecto
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{#escena,#barra,#side,button,select,.tabs,.chips,.lee,#toast{display:none!important}#app{display:block}main{padding:0}.hoja{margin:0;padding:0;box-shadow:none}:root{color-scheme:light!important}body{background:#fff}section,figure,article{break-inside:avoid}.kpis div,table,figure,.mini article{border:1px solid #d6d8ea}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}.lnk.cta{display:flex!important}}
 .sin3d .hueco{display:none}.sin3d .hero .galeria{grid-area:1/2;align-self:center;justify-content:center;margin-top:60px}@media(max-width:900px){.sin3d .hero{grid-template-rows:auto}.sin3d .hero .galeria{grid-area:auto/1;margin-top:14px}.sin3d .fig{width:104px}}
+.pasos{margin:0;padding-left:22px;display:grid;gap:10px}.pasos ::marker{font-weight:800}
