@@ -16,7 +16,7 @@ const fecha=(d,o)=>new Intl.DateTimeFormat('es-CO',o).format(d);
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const nowIn=tz=>new Intl.DateTimeFormat('sv-SE',{timeZone:tz,dateStyle:'short',timeStyle:'medium'}).format(new Date()).replace(' ','T').slice(0,16);
 const offset=(when,tz)=>{const base=new Date(when+':00Z');const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'longOffset'}).formatToParts(base).find(x=>x.type==='timeZoneName').value.replace('GMT','');return p||'+00:00'};
-const hora=w=>{const h=+w.slice(11,13);return `${h%12||12}:${w.slice(14,16)} ${h<12?'a. m.':'p. m.'}`};
+const hora=w=>{const h=+w.slice(11,13);return `${h%12||12}:${w.slice(14,16)} ${h<12?'a.\u00a0m.':'p.\u00a0m.'}`};
 const safe=u=>/^https:\/\//i.test(u||'')?u:null;
 let tT;const toast=m=>{const t=$('#toast');t.textContent=m;try{t.hidePopover();t.showPopover()}catch{}t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),5000)};
 const store={get(k){try{return JSON.parse(localStorage.getItem('gr:'+k))}catch{return null}},set(k,v){try{v==null?localStorage.removeItem('gr:'+k):localStorage.setItem('gr:'+k,JSON.stringify(v))}catch{}}};
@@ -143,9 +143,13 @@ const ruta=()=>{const q=[['Crea tus perfiles','Uno por proyecto, con su foto y s
  ['Programa la primera','Elige perfil, texto, imagen y hora.',S.posts.some(p=>['programado','publicado'].includes(p.status)),html`<button class="pri" data-act="new">Crear publicación</button>`]],k=q.findIndex(x=>!x[2]);
  return k<0?'':html`<div class="paso"><b>${k+1}<small>de 4</small></b><span><strong>${q[k][0]}</strong>${q[k][1]}</span>${q[k][3]}</div>`};
 const letras=t=>{let i=0;return html`<h1 aria-label="${t}">${t.split(' ').map(w=>html`<i aria-hidden="true" style="--i:${i++}">${w}</i> `)}</h1>`};
+// tres mundos con los mismos perfiles: cada carga trae uno distinto al anterior
+const MUNDOS={revuelo:{h:'Publica y arma revuelo',s:'Cada foto es uno de tus proyectos. Tócala para entrar, o arrástralas para girarlas.'},orbita:{h:'¿A qué mundo vamos hoy?',s:'Cada planeta es uno de tus proyectos. Tócalo para viajar hasta él.'},parche:{h:'Tu parche ya está listo',s:'Cada muñeco es uno de tus proyectos. Tócalo para entrar.'}};
+let mundo;function ponMundo(k){mundo=k;store.set('mundo',k);document.documentElement.dataset.mundo=k}
+{const o=Object.keys(MUNDOS).filter(k=>k!==store.get('mundo'));ponMundo(o[Math.random()*o.length|0])}
 const escenario=()=>{const b=brand(S.brand),l=b?[b]:S.brands,hoy=p=>p.when.slice(0,10)===nowIn(tzOf(brand(p.brandId))).slice(0,10),e=l.flatMap(espera).length,s7=l.flatMap(pronto).sort((x,y)=>x.when.localeCompare(y.when)),h=s7.filter(hoy).length;
- const t=b?b.name:e?(e===1?'Una publicación te espera':`${e} publicaciones te esperan`):h?(h===1?'Hoy sale una publicación':`Hoy salen ${h} publicaciones`):'Publica y arma revuelo';
- const d=b?dice(b).slice(b.name.length+2):l.length?'Cada foto es uno de tus proyectos. Tócala para entrar, o arrástralas para girarlas.':'Crea un perfil por cada proyecto, ponle su foto y conecta sus redes.';
+ const t=b?b.name:e?(e===1?'Una publicación te espera':`${e} publicaciones te esperan`):h?(h===1?'Hoy sale una publicación':`Hoy salen ${h} publicaciones`):MUNDOS[mundo].h;
+ const d=b?dice(b).slice(b.name.length+2):l.length?MUNDOS[mundo].s:'Crea un perfil por cada proyecto, ponle su foto y conecta sus redes.';
  const s=b?medidas(b).map(n=>{if(viva(b,n))loadEvo(b,n);return stats(b,n,30)}):[],f=sum(s.map(x=>x.f)),df=sum(s.map(x=>x.df)),F=l.length?foto(b||l[0]):Vida.TIPOS.globo.f,F2=foto(b||l[1]||l[0]||{id:'x'},b||l[0]?S.brands:[{id:'x'}]),F3=l[2]?foto(l[2]):b?F:Vida.TIPOS.gota.f;
  const ac=(i,k,t,d,f,at)=>html`<${new Raw(at)} style="--i:${i}"><span class="f" style="background-image:url(${f})">${ico(k)}</span><span>${t}<small>${d}</small></span></${new Raw(at.split(' ')[0])}>`;
  return html`<section class="hero ${b?'solo':''}" style="${b?`--r:${hex(b.color)}`:''}"><div class="izq">${b?html`<button class="volver" data-act="pick" data-id="*">Ver todos mis perfiles</button>`:''}${letras(t)}<p class="sub">${cap(d)}</p>
@@ -312,8 +316,9 @@ function paint(force){
  chart()}
 // fotos en 3D: la página funciona igual si el navegador no puede mostrarlas
 let R3;
-function escena(){if(R3===undefined)try{R3=Revuelo.monta($('#escena'),p=>p.id?setBrand(p.id):brandDlg())}catch{R3=null;document.documentElement.classList.add('sin3d')}if(!R3)return;
- const g=Object.values(Vida.TIPOS);R3.pon(S.brands.length?[...S.brands.map(b=>({id:b.id,n:b.name,c:hex(b.color),foto:foto(b)})),{mas:1,n:'Nuevo perfil',c:'#2a0140'}]:[...[4,3,5,1,9,2,6,14].map(i=>({c:'#2a0140',foto:g[i].f})),{mas:1,n:'Nuevo perfil',c:'#2a0140'}],S.brand);R3.lugar($('.hueco'),S.view==='resumen')}
+function escena(){if(R3===undefined)try{R3=Revuelo.monta($('#escena'),p=>p.id?setBrand(p.id):brandDlg(),mundo)}catch{R3=null;document.documentElement.classList.add('sin3d')}if(!R3)return;
+ const rp=Vida.reparto(S.brands),mas={mas:1,n:'Nuevo perfil',c:'#2a0140'},CC=['#7a4dff','#ff4a94','#13b0ff','#ff8a2b','#00b894','#ffb800','#e23fd0','#2f6bff'];
+ R3.pon(S.brands.length?[...S.brands.map(b=>({id:b.id,n:b.name,c:hex(b.color),foto:foto(b),tipo:rp[b.id]})),mas]:[...['fantasma','estrella','flor','camara','camion','globo','libro','actor'].map((k,i)=>({c:CC[i],tipo:k,foto:Vida.TIPOS[k].f})),mas],S.brand);R3.lugar($('.hueco'),S.view==='resumen')}
 $('#main').addEventListener('focusout',()=>setTimeout(()=>wait&&paint(),0));
 function ejes(lo,hi){const p=(hi-lo)/3||1,e=10**Math.floor(Math.log10(p)),q=[1,2,5,10].map(x=>x*e).find(x=>x>=p),st=Math.max(1,q),a=Math.floor(lo/st)*st,r=[];for(let v=a;v<hi+st;v+=st)r.push(v);return r.length>1?r:[a,a+st]}
 function chart(){for(const s of $$('#main svg.ch'))dibuja(s)}
@@ -545,6 +550,7 @@ const route=()=>{const h=location.hash.slice(1);S.view=V[h]?h:'resumen';entra=tr
 addEventListener('hashchange',route);
 const oscuro=()=>(store.get('tema')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark';
 const tema=()=>{const t=store.get('tema');if(t)document.documentElement.dataset.theme=t;$('#tema').title=$('#tema span').textContent=oscuro()?'Modo claro':'Modo oscuro'};
+$('#mundo').addEventListener('click',()=>{const l=Object.keys(MUNDOS);ponMundo(l[(l.indexOf(mundo)+1)%l.length]);R3?.cambia(mundo);if(S.view==='resumen'){entra=true;paint(true)}});
 $('#tema').addEventListener('click',()=>{store.set('tema',oscuro()?'light':'dark');tema()});tema();
 document.addEventListener('click',e=>{const m=$('#nav details');if(m?.open&&!e.target.closest('#nav summary'))m.open=false});addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#nav details'))$('#nav details').open=false});
 
