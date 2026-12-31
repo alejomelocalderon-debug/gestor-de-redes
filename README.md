@@ -12,6 +12,7 @@ Publica sola en Instagram, Facebook, YouTube y LinkedIn (perfil personal), y en 
 ## Diseño
 
 - `fotos/`: imágenes con licencia CC BY 2.0. Sus autores están en `creditos.html`. Las letras de `letras/` son Anybody y Onest, con licencia OFL.
-- `revuelo.js` se genera desde `fuente/revuelo.mjs` y `fuente/glifos.js` con three 0.180.0: `esbuild fuente/revuelo.mjs --bundle --minify --charset=utf8 --outfile=revuelo.js`. Si el navegador no tiene 3D, el inicio muestra las fotos en una lista normal.
+- `revuelo.js` se genera desde `fuente/revuelo.mjs` con three 0.180.0: `esbuild fuente/revuelo.mjs --bundle --minify --charset=utf8 --outfile=revuelo.js`. Si el navegador no tiene 3D, el inicio muestra las fotos en una lista normal.
 - Hay tres mundos con los mismos perfiles: tarjetas, planetas y muñecos (`fuente/tarjetas.mjs`, `orbita.mjs` y `parche.mjs`). Cada carga trae uno distinto al anterior, y el botón del planeta los cambia. Sus colores están al final de `app.css`. Las letras Unbounded y Rubik también tienen licencia OFL.
 - `img/` guarda el símbolo oficial de KUNA Medios para el sello del pie. Se usa tal cual, sin cambiarle color ni forma.
+- Carga: primero se ve la página y después se pide `revuelo.js`, solo si se abre el inicio. Con el motor encendido, el navegador guarda una copia de los datos (`gr:copia`), abre con ella y se pone al día por detrás.

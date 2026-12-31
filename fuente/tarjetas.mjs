@@ -1,17 +1,10 @@
-/* Mundo "revuelo": fondo líquido, fotos que giran en 3D y logos de las redes */
-import {T,RoundedBoxGeometry,TAU,quieto,h1,oscuro,mat,fondo} from './comun.mjs';
-import {GLIFOS} from './glifos.js';
-const REDC={instagram:'#e1306c',facebook:'#1877f2',youtube:'#ff2020',linkedin:'#0a7bd6',tiktok:'#14101f',twitter:'#14101f'};
+/* Mundo "revuelo": fondo líquido, fotos que giran en 3D */
+import {T,TAU,quieto,oscuro,fondo} from './comun.mjs';
 export default function tarjetas(ensucia){
  const s=new T.Scene,cam=new T.PerspectiveCamera(46,1,.1,120),bg=fondo(`void main(){vec2 p=(u-.5)*vec2(a,1.)*1.7;p+=m*.18;float q=fb(p+t*.09),r=fb(p*1.4+vec2(q*2.8,-t*.12)),z=fb(p*1.1+r*2.4+t*.07),d=smoothstep(.1,.6,u.x);
     vec3 c=mix(vec3(1.,.13,.42),vec3(1.,.42,.08),smoothstep(.3,.62,r)*mix(.55,1.,d));c=mix(c,vec3(.5,.05,.85),smoothstep(.42,.72,z));c=mix(c,vec3(.05,.62,.95),smoothstep(.55,.78,q)*.85);c=mix(c,vec3(1.,.82,.2),smoothstep(.6,.8,r*z*1.9)*.8*d);
     gl_FragColor=vec4(c*mix(.74,1.,d)*o,1.);}`);s.add(bg);
  const vivo=new T.Group;s.add(vivo);
- s.add(new T.HemisphereLight('#fff','#c400ff',1.1));const sol=new T.DirectionalLight('#fff',1.9);sol.position.set(4,8,5);s.add(sol);const pl=new T.PointLight('#3df0ff',60,30);s.add(pl);
- // logos que vuelan alrededor
- const ks=Object.keys(REDC),logo=k=>{const cv=document.createElement('canvas');cv.width=cv.height=256;const x=cv.getContext('2d');x.fillStyle=REDC[k];x.fillRect(0,0,256,256);if(k==='instagram'){const q=x.createLinearGradient(0,256,256,0);[[0,'#fdb833'],[.4,'#f0453a'],[.72,'#c62ba0'],[1,'#6f3fd6']].forEach(a=>q.addColorStop(...a));x.fillStyle=q;x.fillRect(0,0,256,256)}x.fillStyle='#fff';x.translate(56,56);x.scale(6,6);x.fill(new Path2D(GLIFOS[k]));const t=new T.CanvasTexture(cv);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t};
- const gc=new RoundedBoxGeometry(1,1,.34,5,.17),gp=new T.PlaneGeometry(.72,.72),mats=Object.fromEntries(ks.map(k=>[k,[mat(REDC[k]),mat('#fff',{map:logo(k),roughness:.2})]]));
- const logos=Array.from({length:18},(_,i)=>{const k=ks[i%6],o=new T.Group;o.add(new T.Mesh(gc,mats[k][0]));for(const q of[1,-1]){const c=new T.Mesh(gp,mats[k][1]);c.position.z=q*.176;c.rotation.y=q<0?Math.PI:0;o.add(c)}vivo.add(o);return{o,z:.5+h1(i*3)*.4,f:i/18*TAU,i}});
 
  // fotos de los perfiles sobre un cilindro que gira
  const cinta=new T.Group;vivo.add(cinta);let P=[],RR=5.1,geo=null,pick=[],paso=1,vuelta=true;
@@ -36,6 +29,5 @@ export default function tarjetas(ensucia){
   if(sel){const d=-sel.a-giro-e.ang,q=Math.atan2(Math.sin(d),Math.cos(d));giro+=q*(quieto?1:.08)}else if(vuelta)giro+=dt*(e.sobre?.02:.13);else{const lim=Math.max(0,(P.length-1)/2*paso-.3);giro+=(Math.sin(tm*.3)*lim-giro)*.02}
   cinta.rotation.set(.13-my*.05,giro+e.ang,Math.sin(tm*.35)*.05);
   for(const p of P){p.o.rotation.y=p.a;const on=p===e.sobre||p===sel,z=on?1.1:1,g=p.g;g.position.y+=((on?.3:0)+Math.sin(tm*1.1+p.a*2)*(p===sel?.12:.45)-g.position.y)*.12;g.position.z+=(RR+(p===sel?1.1:on?.75:0)-g.position.z)*.12;g.rotation.z=Math.sin(tm*.9+p.a*3)*.05;g.scale.lerp(v3.set(z,z,z),.12)}
-  cam.position.set(mx*1.1,1.9+my*.8,e.D);cam.lookAt(0,0,0);pl.position.set(mx*6,my*4+1,7);const izq=-RR*.86;
-  for(const l of logos){const a=l.f-tm*.22,q=RR+.6+h1(l.i)*.7;l.o.position.set(Math.sin(a)*q,(l.i%2?2.8:-2.5)+Math.sin(a*2+l.i)*.6+Math.sin(tm*1.4+l.i)*.2,Math.cos(a)*q*.72);l.o.rotation.set(Math.sin(tm*1.1+l.i)*.35,Math.sin(tm*.8+l.i)*.7,Math.sin(tm*.6+l.i)*.3);l.o.scale.setScalar(l.z*(e.est?1:Math.min(1,Math.max(.001,(l.o.position.x-izq)*1.3))))}}}
+  cam.position.set(mx*1.1,1.9+my*.8,e.D);cam.lookAt(0,0,0);}}
 }

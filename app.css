@@ -1,6 +1,6 @@
 /* Revuelo: fondo líquido en movimiento, hojas sólidas encima, amarillo para actuar. --al y --ad las pone app.js con el color del perfil */
-@font-face{font-family:Anybody;src:url(letras/anybody.woff2) format("woff2");font-weight:100 900;font-stretch:50% 150%;font-display:swap}
-@font-face{font-family:Onest;src:url(letras/onest.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Anybody;src:url(letras/anybody.woff2) format("woff2");font-weight:600 900;font-stretch:100% 125%;font-display:swap}
+@font-face{font-family:Onest;src:url(letras/onest.woff2) format("woff2");font-weight:400 800;font-display:swap}
 :root{color-scheme:light dark;--sol:#fff04d;--tinta:#2a0140;--noche:#2a0140;--caja:#2a0140ec;--cajat:#fff;
 --bg:light-dark(#f7efff,#1d0230);--sup:light-dark(#fff,#33104e);--soft:light-dark(#ecdcfb,#451a66);--ink:light-dark(var(--tinta),#fdf5ff);--mut:light-dark(#65487a,#ceb4e0);--line:light-dark(#dfcdf0,#54297a);
 --al:#1d2bd8;--ad:#97a1ff;--acc:light-dark(var(--al),var(--ad));--onacc:light-dark(#fff,#1d0230);--bad:light-dark(#b3201b,#ff9a90);--ok:light-dark(#0c6640,#7fe0ac);--gana:light-dark(#2563eb,#5b8cf5);--pierde:light-dark(#e0503f,#e8604f);
@@ -46,7 +46,7 @@ input[type=color]{padding:5px;width:76px}
 
 /* armazón */
 #escena{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;user-select:none;-webkit-user-select:none}
-.sin3d #escena{background:radial-gradient(circle at 80% 10%,#7a1fe0,transparent 55%),radial-gradient(circle at 20% 90%,#ff8a1f,transparent 50%),#e01f6e}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 80% 10%,#7a1fe0,transparent 55%),radial-gradient(circle at 20% 90%,#ff8a1f,transparent 50%),#e01f6e}
 #app{position:relative;min-height:100dvh;display:flex;flex-direction:column}
 [data-v=resumen] :is(#app,main,.hero){pointer-events:none}[data-v=resumen] :is(#side>*,#newBrand,.hoja,.hero :is(button,a)){pointer-events:auto}
 #side{position:relative;z-index:15;display:flex;align-items:center;gap:12px;padding:16px clamp(16px,3vw,44px) 10px;color:#fff}
@@ -240,15 +240,15 @@ input[type=file]{border-style:dashed;padding:14px}input[type=file]::file-selecto
 .pasos{margin:0;padding-left:22px;display:grid;gap:10px}.pasos ::marker{font-weight:800}
 
 /* tres mundos: el mismo gestor con otra piel. app.js pone data-mundo en cada carga */
-@font-face{font-family:Unbounded;src:url(letras/unbounded.woff2) format("woff2");font-weight:200 900;font-display:swap;size-adjust:88%}
-@font-face{font-family:Rubik;src:url(letras/rubik.woff2) format("woff2");font-weight:300 900;font-display:swap;size-adjust:112%}
+@font-face{font-family:Unbounded;src:url(letras/unbounded.woff2) format("woff2");font-weight:600 900;font-display:swap;size-adjust:88%}
+@font-face{font-family:Rubik;src:url(letras/rubik.woff2) format("woff2");font-weight:600 900;font-display:swap;size-adjust:112%}
 #mundo{width:50px;padding:0;border:0;background:var(--caja);color:var(--cajat)}#mundo:hover .ico{transform:rotate(40deg) scale(1.2)}#mundo:hover,#tema:hover{background:var(--sol);color:var(--noche)}
 :root[data-mundo=orbita]{--sol:#ffd23f;--noche:#2a0f5e;--tinta:#22104f;--caja:linear-gradient(140deg,#5a2db4ee,#30136fee);--luz:inset 0 1px 0 #ffffff80,inset 0 0 0 1px #ffffff30,0 14px 36px #0b033080;--tit:"Unbounded",system-ui,sans-serif;
 --bg:light-dark(#f3efff,#150735);--sup:light-dark(#fff,#2a1361);--soft:light-dark(#e2d8ff,#3d2183);--ink:light-dark(#22104f,#f8f4ff);--mut:light-dark(#5e4d85,#c3b4ea);--line:light-dark(#d6caf5,#4a2d8f)}
 :root[data-mundo=parche]{--sol:#ffcf24;--noche:#3b1150;--tinta:#3b1150;--caja:#fff;--cajat:#3b1150;--luz:inset 0 -5px 0 #ffc4e0,0 10px 20px #7a1a5a40;--tit:"Rubik",system-ui,sans-serif;
 --bg:light-dark(#fff3f9,#2b0c3c);--sup:light-dark(#fff,#45195b);--soft:light-dark(#ffdcec,#5d2776);--ink:light-dark(#3b1150,#fff4fb);--mut:light-dark(#775087,#e2bdea);--line:light-dark(#ffcfe3,#6b3585)}
 [data-mundo=orbita] body{background:#1a0b3d}[data-mundo=parche] body{background:#ff9fd0}
-[data-mundo=orbita].sin3d #escena{background:radial-gradient(circle at 80% 15%,#ff7a3c,#ff4f9a 18%,transparent 48%),radial-gradient(circle at 10% 90%,#5a2db4,transparent 55%),#1a0b3d}[data-mundo=parche].sin3d #escena{background:linear-gradient(#1f9cff,#8fd8ff 50%,#ffa6d2 85%)}
+[data-mundo=orbita] body::before{background:radial-gradient(circle at 80% 15%,#ff7a3c,#ff4f9a 18%,transparent 48%),radial-gradient(circle at 10% 90%,#5a2db4,transparent 55%),#1a0b3d}[data-mundo=parche] body::before{background:linear-gradient(#1f9cff,#8fd8ff 50%,#ffa6d2 85%)}
 :is([data-mundo=orbita],[data-mundo=parche]) :is(.acc>*,.sale,.paso,.kpis div){border-radius:22px}:is([data-mundo=orbita],[data-mundo=parche]) :is(.hoja,dialog,.ficha,.nuevo,nav details>div){border-radius:32px}
 :is([data-mundo=orbita],[data-mundo=parche]) :is(.sale .car,.fig .car){border-radius:15px}
 :is([data-mundo=orbita],[data-mundo=parche]) :is(.acc>*,.sale,.paso,nav,.volver,.susredes,#side>button:not(#newPost),#barra):not([data-v=resumen] #barra){box-shadow:var(--luz)}
@@ -264,3 +264,12 @@ input[type=file]{border-style:dashed;padding:14px}input[type=file]::file-selecto
 /* sello de KUNA Medios: el logo oficial sin retoques; en Parche la cápsula es blanca y usa el de color */
 #sello{position:relative;z-index:1;display:flex;justify-content:center;padding:8px 16px 22px}#sello a{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 18px;border-radius:99px;background:var(--caja);color:var(--cajat);font-size:14px;text-decoration:none;white-space:nowrap;pointer-events:auto}#sello img{height:24px;width:auto}#sello b{font-weight:700}#sello a:hover b{text-decoration:underline;text-underline-offset:3px}#sello .col,[data-mundo=parche] #sello .neg{display:none}[data-mundo=parche] #sello .col{display:block}
 @media(max-width:900px){main{padding-bottom:12px}#sello{padding-bottom:calc(88px + env(safe-area-inset-bottom))}}@media print{#sello{display:none}}
+
+/* inicio liviano: el 3D entra cuando está listo y solo vive en el inicio */
+#escena{opacity:0;transition:opacity .5s}.con3d #escena{opacity:1}body:not([data-v=resumen]) #escena{display:none}
+[data-v=resumen] :is(#newBrand,#newPost){display:none}
+.acc>*,[data-mundo=parche] .acc>*{justify-content:center;gap:10px;min-height:64px;padding:10px 26px 10px 20px;width:fit-content;border-radius:99px;background:var(--sol);color:var(--noche);box-shadow:0 12px 28px #30003050}.acc>*:hover,[data-mundo=parche] .acc>:hover{background:#fff;color:var(--noche);transform:scale(1.04);filter:none}.acc .ico{width:26px;height:26px;stroke-width:3}
+.in .hero h1 i{animation-duration:.45s;animation-delay:calc(var(--i)*35ms)}.in .acc>*{animation:none}.in :is(.sale,.paso){animation-duration:.4s;animation-delay:calc(var(--i,1)*50ms)}
+nav details [data-act=tema]{justify-content:start;gap:8px;min-height:44px;padding:0 17px;border:0;background:none;color:var(--cajat);font-weight:650}nav details [data-act=tema]:hover{background:#ffffff24}
+@media(max-width:900px){.acc{display:block}.acc>*,[data-mundo=parche] .acc>*,[data-mundo=orbita] .acc>*{flex-direction:row;font-size:17px;min-height:54px;padding:8px 22px 8px 16px}}
+@media(max-width:900px){.cola{padding-bottom:34px;margin-bottom:-24px}}

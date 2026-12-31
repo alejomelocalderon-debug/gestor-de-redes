@@ -31,25 +31,25 @@ const ICO={
 
 /* foto de cada perfil: k reconoce el nombre. Autores en creditos.html */
 const TIPOS={
- arco:{n:'Cielo',f:'fotos/arco.jpg'},
- camara:{n:'Micrófono',f:'fotos/camara.jpg'},
- gota:{n:'Luces',f:'fotos/gota.jpg'},
- estrella:{n:'Medusas',f:'fotos/estrella.jpg'},
- fantasma:{n:'Calabaza',k:/miedo|terror|horror|paranormal|susto/,f:'fotos/fantasma.jpg'},
- flor:{n:'Osito',k:/infantil|niñ|nin[oa]s|kids|bebé/,f:'fotos/flor.jpg'},
- camion:{n:'Camión',k:/tru[ck]|cami[oó]n|transport|viajes/,f:'fotos/camion.jpg'},
- libro:{n:'Biblioteca',k:/liter|libro|lectur|poes|escrit/,f:'fotos/libro.jpg'},
- tarjetas:{n:'Crayones',k:/carrusel|carousel|diseñ/,f:'fotos/tarjetas.jpg'},
- globo:{n:'Globos',k:/comunicaci|prensa|noticia|agencia/,f:'fotos/globo.jpg'},
- fuerte:{n:'Pesas',k:/[ck]uerp|fitness|gym|gimnas|salud|entren/,f:'fotos/fuerte.jpg'},
- actor:{n:'Telón',k:/actor|actriz|actuaci|teatro|cine/,f:'fotos/actor.jpg'},
- montana:{n:'Montaña',f:'fotos/montana.jpg'},
- lente:{n:'Lente',f:'fotos/lente.jpg'},
- fuegos:{n:'Fuegos artificiales',f:'fotos/fuegos.jpg'},
- maquina:{n:'Máquina de escribir',f:'fotos/maquina.jpg'},
- gotas:{n:'Gotas',f:'fotos/gotas.jpg'},
- nubes:{n:'Nubes',f:'fotos/nubes.jpg'},
- lapices:{n:'Colores',f:'fotos/lapices.jpg'}};
+ arco:{n:'Cielo',f:'fotos/arco.webp'},
+ camara:{n:'Micrófono',f:'fotos/camara.webp'},
+ gota:{n:'Luces',f:'fotos/gota.webp'},
+ estrella:{n:'Medusas',f:'fotos/estrella.webp'},
+ fantasma:{n:'Calabaza',k:/miedo|terror|horror|paranormal|susto/,f:'fotos/fantasma.webp'},
+ flor:{n:'Osito',k:/infantil|niñ|nin[oa]s|kids|bebé/,f:'fotos/flor.webp'},
+ camion:{n:'Camión',k:/tru[ck]|cami[oó]n|transport|viajes/,f:'fotos/camion.webp'},
+ libro:{n:'Biblioteca',k:/liter|libro|lectur|poes|escrit/,f:'fotos/libro.webp'},
+ tarjetas:{n:'Crayones',k:/carrusel|carousel|diseñ/,f:'fotos/tarjetas.webp'},
+ globo:{n:'Globos',k:/comunicaci|prensa|noticia|agencia/,f:'fotos/globo.webp'},
+ fuerte:{n:'Pesas',k:/[ck]uerp|fitness|gym|gimnas|salud|entren/,f:'fotos/fuerte.webp'},
+ actor:{n:'Telón',k:/actor|actriz|actuaci|teatro|cine/,f:'fotos/actor.webp'},
+ montana:{n:'Montaña',f:'fotos/montana.webp'},
+ lente:{n:'Lente',f:'fotos/lente.webp'},
+ fuegos:{n:'Fuegos artificiales',f:'fotos/fuegos.webp'},
+ maquina:{n:'Máquina de escribir',f:'fotos/maquina.webp'},
+ gotas:{n:'Gotas',f:'fotos/gotas.webp'},
+ nubes:{n:'Nubes',f:'fotos/nubes.webp'},
+ lapices:{n:'Colores',f:'fotos/lapices.webp'}};
 
 /* foto de cada perfil: la elegida, la que sugiere su nombre o la primera libre */
 function reparto(l){const m={},u=new Set;for(const b of l)if(TIPOS[b.face])u.add(m[b.id]=b.face);
