@@ -469,10 +469,17 @@ function pieza_(j, b, dir, rec, fin) {
 const isV2_ = f => /^video\//.test((f || {}).tipo || '');
 function une_(f, dir, w, fin, grande) {
   if (!f || !/^(image\/(jpeg|png)|video\/(mp4|quicktime))$/.test(f.tipo || '') || !Array.isArray(f.partes) || !f.partes.length || f.partes.some(x => !/^[\w-]{10,}$/.test(x))) throw new Error('Cada archivo necesita «nombre», «tipo» (image/jpeg, image/png, video/mp4 o video/quicktime) y sus «partes».');
-  const ms = f.partes.map(id => { let x; try { x = http_(DR + '/' + id + '?fields=size,parents,trashed', { headers: mine_() }); } catch (e) { throw new Error('No encontré una parte de «' + f.nombre + '».'); } if (x.trashed || (x.parents || []).indexOf(dir) < 0) throw new Error('Una parte de «' + f.nombre + '» no está en la carpeta de este perfil.'); return +x.size; });
+  let solo;
+  const ms = f.partes.map(id => { let x; try { x = http_(DR + '/' + id + '?fields=size,parents,trashed,md5Checksum,mimeType', { headers: mine_() }); } catch (e) { throw new Error('No encontré una parte de «' + f.nombre + '».'); } if (x.trashed || (x.parents || []).indexOf(dir) < 0) throw new Error('Una parte de «' + f.nombre + '» no está en la carpeta de este perfil.'); solo = x; return +x.size; });
   const n = ms.reduce((a, z) => a + z, 0);
   if (ms.slice(0, -1).some(x => x % TROZO)) throw new Error('Las partes de «' + f.nombre + '» deben medir 5 MB exactos (5242880), menos la última.');
   if (n > 45e6 && !grande) throw new Error('«' + f.nombre + '» pasa de 45 MB. Solo una pieza que va únicamente a YouTube puede pesar más.');
+  // un video grande que ya llegó entero a la carpeta se usa tal cual, sin copiarlo
+  if (n > 45e6 && ms.length === 1) {
+    if (solo.mimeType !== f.tipo || (f.md5 && String(f.md5).toLowerCase() !== solo.md5Checksum)) throw new Error('«' + f.nombre + '» llegó incompleto, dañado o en otro formato. Súbelo otra vez.');
+    return { id: f.partes[0], name: String(f.nombre || 'video'), type: f.tipo, size: n };
+  }
+  if (ms.some(x => x > 45e6)) throw new Error('Cada parte de «' + f.nombre + '» debe medir 5 MB (5242880).');
   if (!w.u) { w.u = head_(send_(DU + '?uploadType=resumable&fields=id,md5Checksum', { method: 'post', contentType: 'application/json', headers: Object.assign({ 'X-Upload-Content-Type': f.tipo, 'X-Upload-Content-Length': String(n) }, mine_()), payload: JSON.stringify({ name: 'Gestor de redes: ' + f.nombre }) }), 'location'); w.i = 0; }
   for (let r; w.i < ms.length;) {
     if (Date.now() > fin) { setP('armando', w); return null; }
