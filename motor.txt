@@ -76,7 +76,7 @@ function ytToken_(b) {
 const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
 
 const API = {
-  hola: () => ({ v: 1, apps: ['meta', 'youtube', 'linkedin'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto') }),
+  hola: () => ({ v: 2, apps: ['meta', 'youtube', 'linkedin'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto') }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -131,6 +131,7 @@ const API = {
   unlink: q => { setP('tok:' + q.net + ':' + q.b, null); return true; },
   evo: q => { const s = snap_(q.b, q.net, 30); mut_(d => merge_(d, q.b + '__' + q.net, s)); return s; },
   cont: q => cont_(q.b, q.net),
+  demo: q => demo_(q.b, q.net),
   rival: q => rival_(q.b, q.net, q.h),
   ya: () => { revisar(); return true; }
 };
@@ -144,22 +145,53 @@ function merge_(d, id, days) {
   const ks = Object.keys(h.days).sort();
   ks.forEach((k, i) => { const a = i && h.days[ks[i - 1]].tv, z = h.days[k].tv; if (a != null && a !== 0 && z != null) h.days[k].v = days[k] ? (days[k].v = Math.max(0, z - a)) : Math.max(0, z - a); });
 }
+// pide un dato que la red puede no dar (cuenta nueva, permiso o métrica retirada): si falla, queda vacío
+const try_ = (fn, no) => { try { return fn(); } catch (x) { return no; } };
+// Meta cierra el día en la medianoche de California, ya de madrugada aquí: se resta medio día para anotarlo en su fecha
+const cierre_ = v => ymd_(new Date(v.end_time).getTime() - 432e5);
+const ytDay_ = t => Utilities.formatDate(new Date(t), 'America/Los_Angeles', 'yyyy-MM-dd');
+const ytAn_ = (tk, n, o) => http_('https://youtubeanalytics.googleapis.com/v2/reports?' + qs_(Object.assign({ ids: 'channel==MINE', startDate: ytDay_(Date.now() - n * 864e5), endDate: ytDay_(Date.now()) }, o)), { headers: { Authorization: 'Bearer ' + tk } }).rows || [];
 function snap_(b, net, n) {
-  const hoy = ymd_(Date.now()), o = {}; o[hoy] = {};
+  const hoy = ymd_(Date.now()), o = {}, S = 86400, now = Math.floor(Date.now() / 1000), put = (k, x) => { o[k] = Object.assign(o[k] || {}, x); };
+  put(hoy, {});
   if (net === 'youtube') {
-    const s = yt_('channels', ytToken_(b), { part: 'statistics', mine: true }).items[0].statistics;
-    o[hoy] = { f: s.hiddenSubscriberCount ? null : +s.subscriberCount, tv: +s.viewCount };
+    const tk = ytToken_(b), s = yt_('channels', tk, { part: 'statistics', mine: true }).items[0].statistics;
+    try_(() => ytAn_(tk, Math.max(n, 5), { metrics: 'views,subscribersGained,subscribersLost', dimensions: 'day' }).forEach(x => put(x[0].replace(/-/g, ''), { v: x[1], g: x[2], p: x[3] })));
+    put(hoy, { f: s.hiddenSubscriberCount ? null : +s.subscriberCount, tv: +s.viewCount });
   } else if (net === 'facebook') {
-    const t = tok_('meta', b); o[hoy] = { f: gg_(t.page, t.token, { fields: 'followers_count' }).followers_count };
+    const t = tok_('meta', b); put(hoy, { f: gg_(t.page, t.token, { fields: 'followers_count' }).followers_count });
+    [['v', 'page_media_view'], ['r', 'page_total_media_view_unique'], ['i', 'page_post_engagements'], ['g', 'page_daily_follows_unique'], ['p', 'page_daily_unfollows_unique']].forEach(m =>
+      try_(() => gg_(t.page + '/insights', t.token, { metric: m[1], period: 'day', since: now - Math.max(n, 3) * S, until: now }).data[0].values.forEach(v => { if (typeof v.value === 'number') { const x = {}; x[m[0]] = v.value; put(cierre_(v), x); } })));
   } else if (net === 'instagram') {
-    const t = tok_('meta', b), S = 86400, now = Math.floor(Date.now() / 1000);
-    o[hoy] = { f: gg_(t.ig, t.token, { fields: 'followers_count' }).followers_count };
-    try {
-      gg_(t.ig + '/insights', t.token, { metric: 'reach', period: 'day', since: now - Math.min(n, 29) * S, until: now }).data[0].values.forEach(v => { const k = ymd_(new Date(v.end_time).getTime() - 1000); o[k] = Object.assign({ r: v.value }, o[k]); });
-      gg_(t.ig + '/insights', t.token, { metric: 'views,total_interactions', period: 'day', metric_type: 'total_value', since: now - S, until: now }).data.forEach(m => { o[hoy][m.name === 'views' ? 'v' : 'i'] = m.total_value.value; });
-    } catch (x) { /* cuentas nuevas aún no tienen estadísticas */ }
+    const t = tok_('meta', b), ins = x => gg_(t.ig + '/insights', t.token, Object.assign({ period: 'day' }, x)).data, cero = Math.floor((now - 5 * 3600) / S) * S + 5 * 3600;
+    put(hoy, { f: gg_(t.ig, t.token, { fields: 'followers_count' }).followers_count });
+    try_(() => ins({ metric: 'reach', since: now - Math.min(n, 29) * S, until: now })[0].values.forEach(v => put(cierre_(v), { r: v.value })));
+    for (let i = 0; i < Math.min(n, 7); i++) {
+      const a = cero - i * S, z = Math.min(a + S - 1, now), k = ymd_(a * 1000);
+      if (z - a < 60) continue;
+      try_(() => ins({ metric: 'views,total_interactions', metric_type: 'total_value', since: a, until: z }).forEach(m => { const x = {}; x[m.name === 'views' ? 'v' : 'i'] = m.total_value.value; put(k, x); }));
+      try_(() => ins({ metric: 'follows_and_unfollows', metric_type: 'total_value', breakdown: 'follow_type', since: a, until: z })[0].total_value.breakdowns[0].results.forEach(x => { const y = {}; y[x.dimension_values[0] === 'FOLLOWER' ? 'g' : 'p'] = x.value; put(k, y); }));
+    }
   }
   return o;
+}
+// quién sigue la cuenta: listas {n, v}. Los países van con su código de dos letras
+function demo_(b, net) {
+  const L = l => l.filter(x => x.v > 0).sort((a, z) => z.v - a.v).slice(0, 45), O = { paises: [], ciudades: [], edades: [], genero: [] };
+  if (net === 'instagram') {
+    const t = tok_('meta', b);
+    [['paises', 'country'], ['ciudades', 'city'], ['edades', 'age'], ['genero', 'gender']].forEach(d => {
+      const ask = x => gg_(t.ig + '/insights', t.token, Object.assign({ metric: 'follower_demographics', period: 'lifetime', metric_type: 'total_value', breakdown: d[1] }, x)).data[0].total_value.breakdowns[0].results.map(r => ({ n: r.dimension_values[0], v: r.value }));
+      O[d[0]] = L(try_(() => ask({}), null) || try_(() => ask({ timeframe: 'this_month' }), []));
+    });
+  } else if (net === 'youtube') {
+    const tk = ytToken_(b), ask = (d, m) => try_(() => ytAn_(tk, 90, Object.assign({ dimensions: d, metrics: m }, d === 'ageGroup' || d === 'gender' ? {} : { sort: '-' + m, maxResults: 25 })).map(r => ({ n: String(r[0]).replace(/^age/, ''), v: r[1] })), []);
+    O.paises = L(ask('country', 'views')); O.ciudades = L(ask('city', 'views')); O.edades = L(ask('ageGroup', 'viewerPercentage')); O.genero = L(ask('gender', 'viewerPercentage'));
+  } else if (net === 'facebook') {
+    const t = tok_('meta', b), ask = m => try_(() => { const v = gg_(t.page + '/insights', t.token, { metric: m, period: 'day' }).data[0].values.pop().value; return Object.keys(v).map(k => ({ n: k, v: v[k] })); }, []);
+    O.paises = L(ask('page_fans_country')); O.ciudades = L(ask('page_fans_city'));
+  } else throw new Error('Esta red no entrega datos de su público.');
+  return O;
 }
 const ytVids_ = (tk, list) => {
   const ids = (yt_('playlistItems', tk, { part: 'contentDetails', playlistId: list, maxResults: 25 }).items || []).map(x => x.contentDetails.videoId);
@@ -168,10 +200,21 @@ const ytVids_ = (tk, list) => {
 function cont_(b, net) {
   if (net === 'youtube') return ytVids_(ytToken_(b), tok_('youtube', b).up);
   const t = tok_('meta', b);
-  if (net === 'facebook') return (gg_(t.page + '/published_posts', t.token, { fields: 'message,created_time,permalink_url,shares,likes.summary(true).limit(0),comments.summary(true).limit(0)', limit: 25 }).data || []).map(p => ({ k: 'Publicación', d: p.created_time, t: p.message || '', u: p.permalink_url, v: null, r: null, i: ((p.likes || {}).summary || {}).total_count + ((p.comments || {}).summary || {}).total_count + ((p.shares || {}).count || 0) || 0 }));
-  const f = 'caption,media_product_type,permalink,timestamp,like_count,comments_count';
-  let l; try { l = gg_(t.ig + '/media', t.token, { fields: f + ',insights.metric(views,reach,total_interactions)', limit: 25 }).data; } catch (x) { l = gg_(t.ig + '/media', t.token, { fields: f, limit: 25 }).data; }
-  return (l || []).map(p => { const m = {}; ((p.insights || {}).data || []).forEach(x => m[x.name] = x.values[0].value); return { k: p.media_product_type === 'REELS' ? 'Reel' : 'Publicación', d: p.timestamp, t: p.caption || '', u: p.permalink, v: m.views == null ? null : m.views, r: m.reach == null ? null : m.reach, i: m.total_interactions == null ? (p.like_count || 0) + (p.comments_count || 0) : m.total_interactions }; });
+  const dato = p => { const m = {}; ((p.insights || {}).data || []).forEach(x => m[x.name] = x.values[0].value); return k => m[k] == null ? null : m[k]; };
+  // prueba primero con todas las estadísticas y, si la red rechaza alguna, con menos
+  const pide = (path, sets) => { let e; for (let i = 0; i < sets.length; i++) try { return gg_(path, t.token, { fields: sets[i], limit: 25 }).data || []; } catch (x) { e = x; } throw e; };
+  if (net === 'facebook') {
+    const f = 'message,created_time,permalink_url,shares,likes.summary(true).limit(0),comments.summary(true).limit(0)', n = x => ((x || {}).summary || {}).total_count || 0;
+    return pide(t.page + '/published_posts', [f + ',attachments{media_type},insights.metric(post_media_view,post_total_media_view_unique)', f + ',attachments{media_type}', f]).map(p => {
+      const g = dato(p), a = ((((p.attachments || {}).data || [])[0]) || {}).media_type, l = n(p.likes), c = n(p.comments), sh = (p.shares || {}).count || 0;
+      return { k: { photo: 'Imagen', album: 'Carrusel', video: 'Video' }[a] || 'Publicación', d: p.created_time, t: p.message || '', u: p.permalink_url, v: g('post_media_view'), r: g('post_total_media_view_unique'), l: l, c: c, sh: sh, i: l + c + sh };
+    });
+  }
+  const f = 'caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count';
+  return pide(t.ig + '/media', [f + ',insights.metric(views,reach,total_interactions,saved,shares)', f + ',insights.metric(views,reach,total_interactions)', f]).map(p => {
+    const g = dato(p), l = p.like_count == null ? null : p.like_count, c = p.comments_count || 0, i = g('total_interactions');
+    return { k: p.media_product_type === 'REELS' ? 'Reel' : { IMAGE: 'Imagen', CAROUSEL_ALBUM: 'Carrusel', VIDEO: 'Video' }[p.media_type] || 'Publicación', d: p.timestamp, t: p.caption || '', u: p.permalink, v: g('views'), r: g('reach'), l: l, c: c, s: g('saved'), sh: g('shares'), i: i == null ? (l || 0) + c : i };
+  });
 }
 function rival_(b, net, h) {
   if (net === 'instagram') {
