@@ -11,13 +11,13 @@ export default function tarjetas(ensucia){
  function carta(p){
   const cv=document.createElement('canvas');cv.width=480;cv.height=640;const x=cv.getContext('2d'),f=new T.CanvasTexture(cv);f.colorSpace=T.SRGBColorSpace;f.anisotropy=8;const d=new T.CanvasTexture(cv);d.colorSpace=T.SRGBColorSpace;d.anisotropy=8;d.wrapS=T.RepeatWrapping;d.repeat.x=-1;d.offset.x=1;
   const pinta=im=>{x.clearRect(0,0,480,640);x.beginPath();x.roundRect(0,0,480,640,[40,110,40,110]);x.fillStyle=p.mas?'#fff04d':'#fff';x.fill();x.save();x.beginPath();x.roundRect(12,12,456,616,[30,100,30,100]);x.clip();x.fillStyle=p.mas?'#2a0140':oscuro(p.c,.6);x.fillRect(0,0,480,640);
-   if(im){const w=Math.min(im.width,im.height*.74),h=w/.74;x.drawImage(im,(im.width-w)/2,(im.height-h)/2,w,h,12,12,456,616)}
+   if(im)x.drawImage(im,12,12,456,456);
    if(p.mas){x.strokeStyle='#fff04d';x.lineWidth=26;x.lineCap='round';x.beginPath();x.moveTo(240,170);x.lineTo(240,370);x.moveTo(140,270);x.lineTo(340,270);x.stroke()}
-   else if(p.n){const g=x.createLinearGradient(0,340,0,628);g.addColorStop(0,oscuro(p.c,.4)+'00');g.addColorStop(.72,oscuro(p.c,.4)+'f0');x.fillStyle=g;x.fillRect(12,340,456,290)}
+   else if(p.n){const g=x.createLinearGradient(0,385,0,468);g.addColorStop(0,oscuro(p.c,.4)+'00');g.addColorStop(1,oscuro(p.c,.4));x.fillStyle=g;x.fillRect(12,385,456,245)}
    if(p.n){x.fillStyle='#fff';let z=48,L;do{x.font=`900 ${z}px Anybody,sans-serif`;L=[''];for(const w of p.n.split(/\s+/)){const q=L.at(-1);if(q&&x.measureText(q+' '+w).width>350)L.push(w);else L[L.length-1]=(q+' '+w).trim()}z-=4}while(z>24&&(L.length>3||L.some(l=>x.measureText(l).width>380)));L.forEach((l,j)=>x.fillText(l,42,586-(L.length-1-j)*(z+5)))}
    x.restore();f.needsUpdate=d.needsUpdate=true;ensucia()};
   const o=new T.Group,g=new T.Group,M=(t,side)=>new T.Mesh(geo,new T.MeshBasicMaterial({map:t,transparent:true,alphaTest:.4,side,toneMapped:false}));g.add(M(f,T.FrontSide),M(d,T.BackSide));g.position.z=RR;o.add(g);cinta.add(o);
-  const ya=im=>document.fonts.load('900 44px Anybody').then(()=>pinta(im),()=>pinta(im));ya(null);if(p.foto){const im=new Image;im.onload=()=>ya(im);im.src=p.foto}
+  let lista;const ya=()=>document.fonts.load('900 44px Anybody').catch(()=>{}).then(()=>pinta(lista));ya();if(p.foto){const im=new Image;im.onload=()=>{lista=im;ya()};im.src=p.foto}
   const r={o,g,p};for(const m of g.children){m.userData.r=r;pick.push(m)}return r}
  let sel=null,giro=0;const v3=new T.Vector3;
  return{s,cam,bg,vivo,get pick(){return pick},

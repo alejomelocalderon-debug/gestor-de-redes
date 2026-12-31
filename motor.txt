@@ -76,7 +76,7 @@ function ytToken_(b) {
 const yt_ = (path, token, o) => http_(YT + path + '?' + qs_(o), { headers: { Authorization: 'Bearer ' + token } });
 
 const API = {
-  hola: () => ({ v: 5, apps: ['meta', 'youtube', 'linkedin', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
+  hola: () => ({ v: 6, apps: ['meta', 'youtube', 'linkedin', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -140,6 +140,7 @@ const API = {
   cont: q => cont_(q.b, q.net),
   demo: q => demo_(q.b, q.net),
   rival: q => rival_(q.b, q.net, q.h),
+  cara: q => cara_(q.b, q.nets),
   ya: () => { revisar(); return true; },
   // Buffer (plan gratis) publica en TikTok y X
   buffer: q => {
@@ -155,6 +156,29 @@ const API = {
   },
   carpetas: () => { const d = read_(); return dirs_(d); }
 };
+
+/* ---------- foto de perfil ---------- */
+// devuelve la imagen misma: las direcciones de las redes vencen y el navegador no puede leerlas
+const CARA = {
+  instagram: b => { const t = tok_('meta', b); return gg_(t.ig, t.token, { fields: 'profile_picture_url' }).profile_picture_url; },
+  facebook: b => { const t = tok_('meta', b), d = gg_(t.page + '/picture', t.token, { redirect: 0, width: 400, height: 400 }).data; return d.is_silhouette ? '' : d.url; },
+  youtube: b => { const h = yt_('channels', ytToken_(b), { part: 'snippet', mine: true }).items[0].snippet.thumbnails; return (h.medium || h.high || h.default).url; },
+  linkedin: b => http_('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: 'Bearer ' + tok_('linkedin', b).token } }).picture,
+  tiktok: b => { const t = getP('tok:tiktok:' + b); return t && t.ch ? CARA.twitter(b, 'tiktok') : tt_('user/info/?fields=avatar_url', ttToken_(b), null, 'get').user.avatar_url; },
+  twitter: (b, net) => { const ch = tok_(net || 'twitter', b).ch; return bf_('query($i:ChannelsInput!){channels(input:$i){id avatar}}', { i: { organizationId: key_('buffer').id } }).channels.filter(c => c.id === ch)[0].avatar; }
+};
+function cara_(b, nets) {
+  for (const net of nets || []) {
+    if (!Object.prototype.hasOwnProperty.call(CARA, net)) continue;
+    const r = try_(() => {
+      const u = CARA[net](b); if (!/^https:\/\//.test(u || '')) return null;
+      const f = http_(u, { raw: true }).getBlob(), m = f.getContentType(), x = f.getBytes();
+      return /^image\/(jpeg|png|webp|gif)$/.test(m) && x.length < 3e6 ? { net: net, img: 'data:' + m + ';base64,' + Utilities.base64Encode(x) } : null;
+    }, null);
+    if (r) return r;
+  }
+  return null;
+}
 
 /* ---------- mediciones ---------- */
 const ymd_ = t => Utilities.formatDate(new Date(t), 'America/Bogota', 'yyyyMMdd');
@@ -521,6 +545,7 @@ function pieza_(j, b, dir, rec, fin) {
   if ((kind === 'REEL' || kind === 'VIDEO') && !vid.length && !sin) throw new Error('Ese formato necesita un video.');
   if (kind === 'STORY' && ((F.length !== 1 && !sin) || nets.some(n => n !== 'instagram' && n !== 'facebook') || (vid.length && has('facebook')))) throw new Error('Una historia lleva un solo archivo y va a Instagram, o a Facebook si es imagen.');
   if ((has('instagram') || has('tiktok')) && !F.length && !sin) throw new Error('Instagram y TikTok necesitan una imagen o un video.');
+  if (has('tiktok') && F.length && !vid.length) throw new Error('A TikTok solo se le pueden enviar videos. Quita tiktok de esta ficha.');
   if (has('twitter') && F.length > 4) throw new Error('X acepta hasta 4 imágenes.');
   if (has('youtube') && ((!vid.length && !sin) || !title || title.length > 100 || /[<>]/.test(title + (alt.youtube || base)))) throw new Error('YouTube necesita un video y un título de hasta 100 letras, sin los signos < y >.');
   nets.forEach(n => { if (!F.length && !(alt[n] || base).trim()) throw new Error('Falta el texto para ' + n + '.'); });
@@ -606,7 +631,7 @@ function estado_(d, m) {
   Object.keys(d.brands).forEach(b => {
     const P = Object.keys(d.posts).map(k => d.posts[k]).filter(p => p.brandId === b && (p.at || p.up || 0) > Date.now() - 60 * 864e5).sort((a, z) => (a.at || 0) - (z.at || 0));
     const I = d.inbox || {}, ok = d.brands[b].auto || [];
-    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; if (p.ia) x.ia = true; if (typeof p.kids === 'boolean') x.para_ninos = p.kids; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? (p.done[n].b ? { estado: 'borrador en TikTok, falta publicarlo en la aplicación' + (p.ia ? ' y activar allí la etiqueta de IA' : '') } : { estado: 'publicado', enlace: p.done[n].u || '' }) : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
+    const o = { perfil: d.brands[b].name, redes_conectadas: ok, piezas: P.map(p => { const x = { id: p.src || null, estado: p.status, fecha: p.when || '', titulo: p.title || String(p.text || '').slice(0, 80), redes: {} }; if (p.up) x.recibida = Utilities.formatDate(new Date(p.up), d.brands[b].tz || 'America/Bogota', "yyyy-MM-dd'T'HH:mm:ss"); if (p.ia) x.ia = true; if (typeof p.kids === 'boolean') x.para_ninos = p.kids; (p.nets || []).forEach(n => x.redes[n] = (p.done || {})[n] ? (p.done[n].b ? { estado: 'borrador en TikTok, falta publicarlo en la aplicación' + (p.ia ? ' y activar allí la etiqueta de IA' : '') } : { estado: 'publicado', enlace: p.done[n].u || '' }) : (p.errs || {})[n] ? { estado: 'error', motivo: p.errs[n] } : { estado: ok.indexOf(n) < 0 ? 'falta conectar la red' : p.status }); return x; }), rechazadas: Object.keys(I).filter(k => I[k].b === b && I[k].e).sort((a, z) => I[a].v < I[z].v ? 1 : -1).slice(0, 30).map(k => ({ id: I[k].id || '', ficha: I[k].n, motivo: I[k].e })) };
     const s = JSON.stringify(o, null, 1), g = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)), a = h[b] || {};
     if (a.g === g) return;
     a.id = deja_(a.id, 'estado.json', m[b], s); a.g = g; h[b] = a; ch = true;
