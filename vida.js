@@ -1,5 +1,5 @@
 'use strict';
-/* Personajes, íconos y celebraciones. No lee ni guarda datos. */
+/* Fotos, íconos y celebraciones. No lee ni guarda datos. */
 window.Vida=(()=>{
 // logos de las redes: Simple Icons (CC0)
 const GLIFOS={
@@ -29,50 +29,38 @@ const ICO={
  tema:T('<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>'),
  si:T('<path d="m5 12.500 4.500 4.500L19 7.500"/>')};
 
-/* cada personaje: cuerpo, posición de los ojos [x,y,separación,radio] y boca [x,y,tipo] */
-const estrella=(n,R,r)=>'M'+Array.from({length:n*2},(_,i)=>{const a=i*Math.PI/n-Math.PI/2,q=i%2?r:R;return(50+q*Math.cos(a)).toFixed(1)+' '+(52+q*Math.sin(a)).toFixed(1)}).join('L')+'Z';
-const petalos=Array.from({length:8},(_,i)=>{const a=i*Math.PI/4;return`<circle cx="${(50+30*Math.cos(a)).toFixed(1)}" cy="${(52+30*Math.sin(a)).toFixed(1)}" r="16"/>`}).join('');
+/* foto de cada perfil: k reconoce el nombre. Autores en creditos.html */
 const TIPOS={
- arco:{n:'Arco',b:'<path d="M10 98V46a40 40 0 0 1 80 0v52z"/>',o:[50,45,18,10],m:[50,64,'rie']},
- camara:{n:'Cámara',b:'<g class="osc"><circle cx="25" cy="24" r="16"/><circle cx="55" cy="21" r="13"/><path d="M72 58l22-13v42L72 74z"/></g><g class="cla"><circle cx="25" cy="24" r="5"/><circle cx="55" cy="21" r="4"/></g><rect x="6" y="36" width="70" height="60" rx="14"/>',o:[41,58,17,10],m:[41,77,'rie']},
- gota:{n:'Gota',b:'<path d="M50 3c10 22 39 36 39 60a39 35 0 0 1-78 0C11 39 40 25 50 3z"/>',o:[50,58,17,9.500],m:[50,76,'rie']},
- estrella:{n:'Estrella',b:`<path d="${estrella(5,43,25)}" stroke="var(--v)" stroke-width="14" stroke-linejoin="round"/>`,o:[50,48,13,8.500],m:[50,63,'rie']},
- fantasma:{n:'Fantasma',k:/miedo|terror|horror|paranormal|susto/,b:'<path d="M10 98V44a40 40 0 0 1 80 0v54L76.700 86 63.300 98 50 86 36.700 98 23.300 86z"/>',o:[50,42,19,12],m:[50,62,'colmillos']},
- flor:{n:'Flor',k:/infantil|niñ|nin[oa]s|kids|bebé/,b:`<g>${petalos}</g><circle class="cla" cx="50" cy="52" r="29"/>`,o:[50,47,13,8.500],m:[50,62,'rie'],p:'cla'},
- camion:{n:'Camión',k:/tru[ck]|cami[oó]n|transport|viajes/,b:'<path class="osc" d="M58 42h20l18 21v23H58z"/><path class="cla" d="M66 49h9l11 13H66z"/><rect x="4" y="20" width="58" height="66" rx="9"/><g class="tin"><circle cx="24" cy="87" r="11"/><circle cx="76" cy="87" r="11"/></g><g class="cla"><circle cx="24" cy="87" r="4"/><circle cx="76" cy="87" r="4"/></g>',o:[33,43,15,9.500],m:[33,61,'rie']},
- libro:{n:'Libro',k:/liter|libro|lectur|poes|escrit/,b:'<path d="M50 30C38 20 20 19 5 24v66c15-4 33-3 45 7z"/><path class="osc" d="M50 30c12-10 30-11 45-6v66c-15-4-33-3-45 7z"/>',o:[50,53,24,9.500],m:[50,76,'recta'],x:'<g class="gafas"><circle cx="26" cy="53" r="14.500"/><circle cx="74" cy="53" r="14.500"/><path d="M40.500 52q9.500-6 19 0"/></g>'},
- tarjetas:{n:'Tarjetas',k:/carrusel|carousel|diseñ/,b:'<rect class="cla" x="20" y="16" width="58" height="76" rx="10" transform="rotate(15 50 90)"/><rect class="osc" x="20" y="16" width="58" height="76" rx="10" transform="rotate(-11 50 90)"/><rect x="20" y="20" width="60" height="78" rx="10"/>',o:[50,49,15,9.500],m:[50,69,'rie']},
- globo:{n:'Conversación',k:/comunicaci|prensa|noticia|agencia/,b:'<path d="M22 10h56a18 18 0 0 1 18 18v36a18 18 0 0 1-18 18H48L27 98V82h-5A18 18 0 0 1 4 64V28a18 18 0 0 1 18-18z"/>',o:[50,38,18,10],m:[50,57,'habla']},
- fuerte:{n:'Fuerza',k:/[ck]uerp|fitness|gym|gimnas|salud|entren/,b:'<g class="brazo"><path d="M28 72C10 74 4 58 11 40"/><path d="M72 72c18 2 24-14 17-32"/></g><rect x="22" y="18" width="56" height="80" rx="26"/><path class="cla" d="M23.500 37h53a26 26 0 0 0-3-9h-47a26 26 0 0 0-3 9z"/>',o:[50,50,15,9],m:[50,68,'rie']},
- actor:{n:'Actor',k:/actor|actriz|actuaci|teatro|cine/,b:'<path d="M14 98V56a36 36 0 0 1 72 0v42z"/><g class="tin"><path d="M31 3h38l3 23H28z"/><rect x="16" y="23" width="68" height="8" rx="4"/></g><path class="cla" d="M50 90l-15-8v16zM50 90l15-8v16z"/>',o:[50,49,17,9.500],m:[50,66,'bigote']}};
-const BOCAS={
- rie:'<path class="tin" d="M-10-2h20a10 10 0 0 1-20 0z"/><path class="len" d="M-5 5.500a5.500 4 0 0 1 10 0 10 10 0 0 1-10 0z"/>',
- habla:'<ellipse class="tin" rx="9" ry="7.500"/><path class="len" d="M-6 4a7 5 0 0 1 12 0 8 7 0 0 1-12 0z"/>',
- colmillos:'<path class="tin" d="M-13-3h26a13 12 0 0 1-26 0z"/><path class="bla" d="M-9-3h6l-3 7zM3-3h6l-3 7z"/>',
- recta:'<path class="lin" d="M-7 0q7 5 14 0"/>',
- bigote:'<path class="tin" d="M0-3c4-5 11-4 17 2-5 4-13 5-17 1-4 4-12 3-17-1 6-6 13-7 17-2z"/><path class="lin" d="M-5 7q5 4 10 0"/>'};
-const ojo=(x,y,r,p,i)=>`<g class="ojo" style="animation-delay:-${i}s"><circle class="bla" cx="${x}" cy="${y}" r="${r}"/><circle class="tin pu" cx="${x}" cy="${y}" r="${(r*.52).toFixed(1)}" data-r="${(r*.42).toFixed(1)}"/><path class="lid ${p||''}" d="M${x-r-.8} ${y+.5}a${r+.8} ${r+.8} 0 0 1 ${2*r+1.6} 0z"/></g>`;
-let sem=0;
-// ánimo: activo (tiene publicaciones en camino), calma (nada en siete días), alerta (algo te espera)
-function cara(tipo,animo='activo'){const t=TIPOS[tipo]||TIPOS.arco,[x,y,g,r]=t.o,[mx,my,mk]=t.m,d=(sem=(sem+1.700)%6).toFixed(1);
- return`<svg class="cara ${animo}" viewBox="0 0 100 100" aria-hidden="true"><g class="cpo" style="animation-delay:-${d}s">${t.b}${ojo(x-g,y,r,t.p,d)}${ojo(x+g,y,r,t.p,d)}${t.x||''}<g transform="translate(${mx} ${my})"><g class="bA">${BOCAS[mk]}</g><path class="lin bC" d="M-6 0q6 4.500 12 0"/></g></g>${animo==='alerta'?'<g class="avi"><circle cx="86" cy="12" r="13"/><path d="M86 5v8M86 18v.1"/></g>':''}</svg>`}
-/* personaje de cada perfil: el elegido, el que sugiere su nombre o el primero libre */
+ arco:{n:'Cielo',f:'fotos/arco.jpg'},
+ camara:{n:'Micrófono',f:'fotos/camara.jpg'},
+ gota:{n:'Luces',f:'fotos/gota.jpg'},
+ estrella:{n:'Medusas',f:'fotos/estrella.jpg'},
+ fantasma:{n:'Calabaza',k:/miedo|terror|horror|paranormal|susto/,f:'fotos/fantasma.jpg'},
+ flor:{n:'Osito',k:/infantil|niñ|nin[oa]s|kids|bebé/,f:'fotos/flor.jpg'},
+ camion:{n:'Camión',k:/tru[ck]|cami[oó]n|transport|viajes/,f:'fotos/camion.jpg'},
+ libro:{n:'Biblioteca',k:/liter|libro|lectur|poes|escrit/,f:'fotos/libro.jpg'},
+ tarjetas:{n:'Crayones',k:/carrusel|carousel|diseñ/,f:'fotos/tarjetas.jpg'},
+ globo:{n:'Globos',k:/comunicaci|prensa|noticia|agencia/,f:'fotos/globo.jpg'},
+ fuerte:{n:'Pesas',k:/[ck]uerp|fitness|gym|gimnas|salud|entren/,f:'fotos/fuerte.jpg'},
+ actor:{n:'Telón',k:/actor|actriz|actuaci|teatro|cine/,f:'fotos/actor.jpg'},
+ montana:{n:'Montaña',f:'fotos/montana.jpg'},
+ lente:{n:'Lente',f:'fotos/lente.jpg'},
+ fuegos:{n:'Fuegos artificiales',f:'fotos/fuegos.jpg'},
+ maquina:{n:'Máquina de escribir',f:'fotos/maquina.jpg'},
+ gotas:{n:'Gotas',f:'fotos/gotas.jpg'},
+ nubes:{n:'Nubes',f:'fotos/nubes.jpg'},
+ lapices:{n:'Colores',f:'fotos/lapices.jpg'}};
+
+/* foto de cada perfil: la elegida, la que sugiere su nombre o la primera libre */
 function reparto(l){const m={},u=new Set;for(const b of l)if(TIPOS[b.face])u.add(m[b.id]=b.face);
  for(const b of l)if(!m[b.id]){const k=Object.keys(TIPOS).find(k=>TIPOS[k].k?.test(String(b.name).toLowerCase())&&!u.has(k));if(k)u.add(m[b.id]=k)}
- const lib=['camara','arco','gota','estrella'];let i=0;for(const b of l)if(!m[b.id]){const k=lib.find(k=>!u.has(k))||lib[i++%4];u.add(m[b.id]=k)}
+ const lib=['camara','arco','gota','estrella','montana','fuegos','lente','nubes'];let i=0;for(const b of l)if(!m[b.id]){const k=lib.find(k=>!u.has(k))||lib[i++%lib.length];u.add(m[b.id]=k)}
  return m}
 
 const quieto=matchMedia('(prefers-reduced-motion:reduce)');
-/* los ojos siguen el cursor o el dedo */
-let fr=0,px,py;
-function mirar(){fr=0;for(const p of document.querySelectorAll('.pu')){const b=p.ownerSVGElement.getBoundingClientRect();if(!b.width||b.bottom<0||b.top>innerHeight)continue;
- const dx=px-(b.left+b.width/2),dy=py-(b.top+b.height*.45),d=Math.hypot(dx,dy)||1,k=Math.min(1,d/90)*p.dataset.r;p.style.transform=`translate(${(dx/d*k).toFixed(2)}px,${(dy/d*k).toFixed(2)}px)`}}
-const ver=()=>{if(px!=null&&!fr&&!quieto.matches)fr=requestAnimationFrame(mirar)};
-for(const e of['pointermove','pointerdown'])addEventListener(e,v=>{px=v.clientX;py=v.clientY;ver()},{passive:true});
-
 /* papelitos con los colores de los perfiles */
 function fiesta(cols){if(quieto.matches||!document.body.animate)return;const c=document.createElement('div');c.className='fiesta';c.setAttribute('aria-hidden','true');document.body.append(c);const W=innerWidth,H=innerHeight;
  for(let i=0;i<70;i++){const p=document.createElement('i'),s=7+Math.random()*9,izq=i%2,vx=(izq?1:-1)*(.12+Math.random()*.5)*W,alto=(.45+Math.random()*.45)*H;p.style.cssText=`left:${izq?0:W}px;top:${H}px;width:${s}px;height:${s*(i%3?1:.45)}px;background:${cols[i%cols.length]};border-radius:${i%4?'2px':'50%'}`;c.append(p);
   p.animate([{transform:'none',easing:'cubic-bezier(.15,.7,.4,1)'},{transform:`translate(${vx*.75}px,${-alto}px) rotate(${Math.random()*500}deg)`,offset:.4,easing:'cubic-bezier(.5,0,.8,.6)'},{transform:`translate(${vx}px,60px) rotate(${Math.random()*1100}deg)`}],{duration:1900+Math.random()*1100,fill:'both'})}
  setTimeout(()=>c.remove(),3200)}
-return{glifo,ICO,TIPOS,cara,reparto,ver,fiesta}})();
+return{glifo,ICO,TIPOS,reparto,fiesta}})();
