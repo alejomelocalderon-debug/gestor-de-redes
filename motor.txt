@@ -114,7 +114,7 @@ function liPagina_(p, job, org) {
 }
 
 const API = {
-  hola: () => ({ v: 7, apps: ['meta', 'youtube', 'linkedin', 'linkedinp', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e') }),
+  hola: () => ({ v: 7, apps: ['meta', 'youtube', 'linkedin', 'linkedinp', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e'), comunidad: { on: !getP('com:off'), t: getP('com:t'), e: getP('com:e') } }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -204,6 +204,7 @@ const API = {
     const c = API.canales().canales.filter(x => x.id === q.ch && x.net === q.net)[0]; if (!c) throw new Error('Ese canal ya no está en tu Buffer.');
     setP('tok:' + q.net + ':' + q.b, { ch: c.id }); const o = {}; o[q.net] = { n: c.n }; return o;
   },
+  comunidad: q => { setP('com:off', q.on ? null : 1); return true; },
   carpetas: () => { const d = read_(); return dirs_(d); }
 };
 
@@ -343,6 +344,7 @@ function revisar() {
     const fin = Date.now() + 200000, posts = read_().posts;
     Object.keys(posts).filter(id => posts[id].status === 'programado' && posts[id].at <= Date.now()).sort((a, z) => posts[a].at - posts[z].at).forEach(id => { if (Date.now() < fin) one_(id, fin); });
     if (Date.now() < fin) try { bandeja_(Date.now() + 120000); setP('bandeja:e', null); } catch (x) { setP('bandeja:e', String(x.message || x)); }
+    if (Date.now() < fin) try { comunidad_(Date.now() + 60000); setP('com:e', null); } catch (x) { setP('com:e', String(x.message || x)); }
     if (Date.now() < fin) daily_();
     if (Date.now() < fin) try { cifras_(); } catch (x) { setP('bandeja:e', 'Estadísticas: ' + String(x.message || x)); }
   } finally { setP('ocupado', null); }
@@ -555,7 +557,7 @@ function dirs_(d) {
 }
 function bandeja_(fin) {
   let d = read_(); const m = dirs_(d), de = {}, ks = Object.keys(d.brands); ks.forEach(b => de[m[b]] = b);
-  const q = "mimeType='application/json' and trashed=false and name!='estado.json' and name!='estadisticas.json' and modifiedTime>'" + (getP('bandeja') || '2026-01-01T00:00:00Z') + "' and (" + ks.map(b => "'" + m[b] + "' in parents").join(' or ') + ')';
+  const q = "mimeType='application/json' and trashed=false and name!='estado.json' and name!='estadisticas.json' and name!='comunidad.json' and not name contains 'respuestas-' and modifiedTime>'" + (getP('bandeja') || '2026-01-01T00:00:00Z') + "' and (" + ks.map(b => "'" + m[b] + "' in parents").join(' or ') + ')';
   // todas las páginas: si en la hora de margen hay más fichas que una página, leer solo la primera dejaba el lector detenido
   const l = []; let pg = ks.length ? '' : null;
   while (pg != null) { const r = http_(DR + '?' + qs_(Object.assign({ q: q, orderBy: 'modifiedTime', pageSize: 1000, fields: 'nextPageToken,files(id,name,parents,modifiedTime,size)' }, pg ? { pageToken: pg } : {})), { headers: mine_() }); l.push.apply(l, r.files || []); pg = r.nextPageToken || null; }
@@ -690,4 +692,91 @@ function estado_(d, m) {
     a.id = deja_(a.id, 'estado.json', m[b], s); a.g = g; h[b] = a; ch = true;
   });
   if (ch) setP('estados', h);
+}
+
+/* ---------- comunidad: comentarios de la gente y sus respuestas ---------- */
+// El motor solo lee y envía. Quien redacta deja en la carpeta del perfil un archivo respuestas-….json:
+// {"respuestas":[{"id":"…","accion":"responder|pasar|ignorar","texto":"…"}]}
+const COM_CADA = 30 * 60000, COM_DIAS = 7 * 864e5, COM_GUARDA = 30 * 864e5, COM_DIA = 60;
+const comRead_ = () => { const id = getP('com:db'); const s = id ? JSON.parse(file_(id).getDataAsString('UTF-8')) : {}; ['c', 'hilos', 'n', 'pub'].forEach(k => s[k] = s[k] || {}); ['arch', 'mios'].forEach(k => s[k] = s[k] || []); return s; };
+const comWrite_ = s => setP('com:db', deja_(getP('com:db'), 'Gestor de redes (comunidad).json', 'root', JSON.stringify(s)));
+// cada lector entrega hilos: {top: comentario que se responde, pub, m: [{id, a: autor, x: texto, t: hora, yo}]}
+const COM = {
+  instagram: b => {
+    const t = tok_('meta', b); if (!t.ig) return [];
+    const yo = gg_(t.ig, t.token, { fields: 'username' }).username, m = c => ({ id: c.id, a: c.username || (c.from || {}).username || '', x: c.text || '', t: c.timestamp, yo: (c.username || (c.from || {}).username) === yo }), o = [];
+    (gg_(t.ig + '/media', t.token, { fields: 'caption,permalink,comments.limit(50){id,text,username,from,timestamp,replies.limit(50){id,text,username,from,timestamp}}', limit: 15 }).data || []).forEach(p => ((p.comments || {}).data || []).forEach(c => o.push({ top: c.id, pub: { texto: p.caption || '', enlace: p.permalink }, m: [m(c)].concat(((c.replies || {}).data || []).map(m)) })));
+    return o;
+  },
+  facebook: b => {
+    const t = tok_('meta', b), m = c => ({ id: c.id, a: (c.from || {}).name || '', x: c.message || '', t: c.created_time, yo: (c.from || {}).id === t.page }), o = [];
+    (gg_(t.page + '/published_posts', t.token, { fields: 'message,permalink_url,comments.filter(toplevel).order(reverse_chronological).limit(50){id,message,created_time,from,comments.limit(50){id,message,created_time,from}}', limit: 15 }).data || []).forEach(p => ((p.comments || {}).data || []).forEach(c => o.push({ top: c.id, pub: { texto: p.message || '', enlace: p.permalink_url }, m: [m(c)].concat(((c.comments || {}).data || []).map(m)) })));
+    return o;
+  },
+  youtube: b => {
+    const t = tok_('youtube', b), tk = ytToken_(b), m = c => ({ id: c.id, a: c.snippet.authorDisplayName || '', x: c.snippet.textDisplay || '', t: c.snippet.publishedAt, yo: (c.snippet.authorChannelId || {}).value === t.id });
+    return (yt_('commentThreads', tk, { part: 'snippet,replies', allThreadsRelatedToChannelId: t.id, order: 'time', maxResults: 50, textFormat: 'plainText' }).items || []).map(h => ({ top: h.snippet.topLevelComment.id, pub: { texto: '', enlace: h.snippet.videoId ? 'https://www.youtube.com/watch?v=' + h.snippet.videoId : '' }, m: [m(h.snippet.topLevelComment)].concat(((h.replies || {}).comments || []).map(m)) }));
+  }
+};
+const COM_ENVIA = {
+  instagram: (b, c, x) => gp_(c.top + '/replies', tok_('meta', b).token, { message: (c.id !== c.top && c.a && x.indexOf('@' + c.a) < 0 ? '@' + c.a + ' ' : '') + x }).id,
+  facebook: (b, c, x) => gp_(c.top + '/comments', tok_('meta', b).token, { message: x }).id,
+  youtube: (b, c, x) => http_(YT + 'comments?part=snippet', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ytToken_(b) }, payload: JSON.stringify({ snippet: { parentId: c.top, textOriginal: x } }) }).id
+};
+const hora_ = t => new Date(t).getTime();
+// junta lo nuevo: de cada hilo, el último mensaje de otra persona si va después de nuestra última respuesta
+function comJunta_(s, b, net, hs) {
+  hs.forEach(h => {
+    const ms = h.m.map(x => Object.assign({}, x, { yo: x.yo || s.mios.indexOf(x.id) >= 0 })).sort((a, z) => hora_(a.t) - hora_(z.t)), u = ms.filter(x => !x.yo).pop(); if (!u) return;
+    const k = net + ':' + u.id, nuestra = Math.max.apply(null, [s.hilos[net + ':' + h.top] || 0].concat(ms.filter(x => x.yo).map(x => hora_(x.t))));
+    if (s.c[k]) { if (nuestra > hora_(u.t) && ['nuevo', 'pasado'].indexOf(s.c[k].e) >= 0) s.c[k].e = 'respondido'; return; }
+    if (hora_(u.t) < Date.now() - COM_DIAS || nuestra >= hora_(u.t)) return;
+    // si la persona escribió otra vez antes de la respuesta, solo queda pendiente lo último
+    Object.keys(s.c).forEach(q => { const o = s.c[q]; if (o.net === net && o.top === h.top && o.e === 'nuevo') o.e = 'reemplazado'; });
+    s.c[k] = { b: b, net: net, id: u.id, top: h.top, a: u.a, x: u.x.slice(0, 1500), t: u.t, p: { texto: h.pub.texto.slice(0, 400), enlace: h.pub.enlace || '' }, h: ms.slice(-8).filter(x => x.id !== u.id).map(x => ({ autor: x.yo ? 'nosotros' : x.a, texto: x.x.slice(0, 400) })), e: 'nuevo' };
+  });
+}
+function comResponde_(s, d, m, fin) {
+  const de = {}, ks = Object.keys(d.brands); ks.forEach(b => de[m[b]] = b); if (!ks.length) return;
+  const q = "mimeType='application/json' and trashed=false and name contains 'respuestas-' and modifiedTime>'" + new Date(Date.now() - 3 * 864e5).toISOString() + "' and (" + ks.map(b => "'" + m[b] + "' in parents").join(' or ') + ')';
+  const l = http_(DR + '?' + qs_({ q: q, orderBy: 'modifiedTime', pageSize: 100, fields: 'files(id,name,parents,size)' }), { headers: mine_() }).files || [];
+  l.filter(f => /^respuestas-/.test(f.name) && s.arch.indexOf(f.id) < 0).forEach(f => {
+    if (Date.now() > fin) return;
+    const b = de[(f.parents || [])[0]], r = +f.size > 200000 ? null : try_(() => JSON.parse(file_(f.id).getDataAsString('UTF-8').replace(/^\ufeff/, '')).respuestas, null); let falta = false;
+    (b && Array.isArray(r) ? r : []).forEach(x => {
+      // solo se responde a comentarios que el motor leyó en ese mismo perfil
+      const k = x && String(x.id), c = Object.prototype.hasOwnProperty.call(s.c, k) ? s.c[k] : null, tx = String((x || {}).texto || '').trim(), dia = ymd_(Date.now()) + b;
+      if (!c || c.b !== b || ['nuevo', 'pasado'].indexOf(c.e) < 0) return;
+      if (x.accion === 'ignorar') { c.e = 'ignorado'; return; }
+      if (x.accion === 'pasar') { c.e = 'pasado'; c.r = tx.slice(0, 600); return; }
+      if (x.accion !== 'responder' || !tx || tx.length > 600) return;
+      if (Date.now() > fin || (s.n[dia] || 0) >= COM_DIA) { falta = true; return; }
+      // se anota antes de enviar: si algo se corta, no se repite la respuesta
+      c.e = 'enviando'; c.r = tx; s.n[dia] = (s.n[dia] || 0) + 1; s.hilos[c.net + ':' + c.top] = Date.now(); comWrite_(s);
+      try { s.mios.push(COM_ENVIA[c.net](b, c, tx)); c.e = 'respondido'; c.rt = Date.now(); } catch (e) { c.e = 'error'; c.m = String(e.message || e).slice(0, 300); }
+    });
+    if (!falta) s.arch.push(f.id);
+  });
+}
+function comunidad_(fin) {
+  if (getP('com:off') || Date.now() - (getP('com:t') || 0) < COM_CADA) return;
+  setP('com:t', Date.now());
+  const d = read_(), m = dirs_(d), s = comRead_(), err = {};
+  comResponde_(s, d, m, fin);
+  comWrite_(s);
+  Object.keys(d.brands).forEach(b => (d.brands[b].auto || []).filter(n => COM[n]).forEach(n => {
+    if (Date.now() > fin) return;
+    try { comJunta_(s, b, n, COM[n](b)); } catch (x) { (err[b] = err[b] || {})[n] = String(x.message || x); }
+  }));
+  Object.keys(s.c).forEach(k => { if (hora_(s.c[k].t) < Date.now() - COM_GUARDA) delete s.c[k]; });
+  Object.keys(s.hilos).forEach(k => { if (s.hilos[k] < Date.now() - COM_GUARDA) delete s.hilos[k]; });
+  const hoy = ymd_(Date.now()); Object.keys(s.n).forEach(k => { if (k.indexOf(hoy)) delete s.n[k]; });
+  s.arch = s.arch.slice(-500); s.mios = s.mios.slice(-3000);
+  // deja en cada carpeta comunidad.json, solo si cambió
+  Object.keys(d.brands).forEach(b => {
+    const o = { perfil: d.brands[b].name, errores: err[b] || {}, comentarios: Object.keys(s.c).filter(k => s.c[k].b === b).sort((a, z) => hora_(s.c[z].t) - hora_(s.c[a].t)).slice(0, 200).map(k => { const c = s.c[k], x = { id: k, estado: c.e, red: c.net, autor: c.a, texto: c.x, fecha: c.t, publicacion: c.p, conversacion: c.h }; if (c.r) x[c.e === 'pasado' ? 'propuesta' : 'respuesta'] = c.r; if (c.m) x.motivo = c.m; return x; }) };
+    const t = JSON.stringify(o, null, 1), a = s.pub[b] || {}, g = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, t, Utilities.Charset.UTF_8));
+    if (a.g !== g && (a.id || o.comentarios.length || err[b])) s.pub[b] = { id: deja_(a.id, 'comunidad.json', m[b], t), g: g };
+  });
+  comWrite_(s);
 }
