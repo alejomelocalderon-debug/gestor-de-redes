@@ -67,7 +67,7 @@ const enlace=(n,u)=>NETS[n].url(NETS[n].otra?u:encodeURI(u));
 const dots=ns=>ns.length?html`<span class="reds">${ns.map(red)}</span>`:'';
 const hex=c=>/^#[\da-f]{6}$/i.test(c)?c:'#7a1fe0';
 const pronto=b=>{const a=nowIn(tzOf(b)),z=iso(add(day(a),7));return S.posts.filter(p=>p.brandId===b.id&&['listo','programado'].includes(p.status)&&p.when>=a&&p.when<z).sort((x,y)=>x.when.localeCompare(y.when))};
-const espera=b=>S.posts.filter(p=>p.brandId===b.id&&(p.status==='error'||due(p)));
+const espera=b=>S.posts.filter(p=>p.brandId===b.id&&(p.status==='error'||due(p)||falta(p)));
 const animo=b=>espera(b).length?'alerta':pronto(b).length?'activo':'calma';
 // foto de cada perfil: la que subiste, la de una de sus redes conectadas o su inicial
 const propia=f=>/^data:image\/jpeg;base64,[\w+/=]+$/.test(f||'')?f:'';
@@ -141,8 +141,10 @@ const figura=(b,i)=>html`<button class="fig" data-act="pick" data-id="${b.id}" t
 const noBrand=()=>html`<section class="elige"><p>${S.brands.length?'Esta sección trabaja con un perfil a la vez. Elige con quién quieres trabajar.':'Todavía no hay perfiles.'}</p><div class="elenco">${S.brands.map(figura)}</div><div class="row"><button data-act="brand">Agregar perfil</button></div></section>`;
 const head=(t,x)=>html`<div class="top"><div class="tit">${brand(S.brand)?cara(brand(S.brand),animo(brand(S.brand))):''}<h1>${t}</h1></div>${x}</div>`;
 const due=p=>p.status==='listo'&&p.when&&p.when<=nowIn(tzOf(brand(p.brandId)));
-const label=p=>due(p)?'Hora de publicar':ST[p.status];
-const postRow=p=>html`<div class="item pub">${brand(p.brandId)?cara(brand(p.brandId)):html`<span></span>`}<div><p class="small muted">${dots(p.nets||[])}${brand(p.brandId)?.name||'Sin perfil'}${p.when?html` · ${cap(fecha(day(p.when),{weekday:'short',day:'numeric',month:'short'}))}, ${hora(p.when)}`:''} <span class="tag ${p.status} ${due(p)?'go':p.status==='error'?'err':''}">${label(p)}</span></p><p class="clip">${p.title||p.text||'Sin texto'}</p></div><button data-act="edit" data-id="${p.id}">Abrir</button></div>`;
+// TikTok solo recibe un borrador: hasta que la persona lo publique allá, no cuenta como publicada
+const falta=p=>p.status==='publicado'&&Object.values(p.done||{}).some(d=>d.b);
+const label=p=>falta(p)?'Publícala en TikTok':due(p)?'Hora de publicar':ST[p.status];
+const postRow=p=>html`<div class="item pub">${brand(p.brandId)?cara(brand(p.brandId)):html`<span></span>`}<div><p class="small muted">${dots(p.nets||[])}${brand(p.brandId)?.name||'Sin perfil'}${p.when?html` · ${cap(fecha(day(p.when),{weekday:'short',day:'numeric',month:'short'}))}, ${hora(p.when)}`:''} <span class="tag ${falta(p)?'':p.status} ${due(p)||falta(p)?'go':p.status==='error'?'err':''}">${label(p)}</span></p><p class="clip">${p.title||p.text||'Sin texto'}</p></div><button data-act="edit" data-id="${p.id}">Abrir</button></div>`;
 const movable=p=>!Object.keys(p.done||{}).length&&!['publicado','error'].includes(p.status);
 const thumb=f=>S.pic[f?.id]?html`<img src="${S.pic[f.id]}" alt="">`:'';
 const pill=p=>html`<button class="pill ${p.status==='borrador'?'draft':''}" style="--c:${brand(p.brandId)?.color||'#7a1fe0'}" data-act="edit" data-id="${p.id}" title="${brand(p.brandId)?.name}" ${movable(p)?new Raw('draggable="true"'):''}><b>${hora(p.when)}</b> ${dots(p.nets||[])}<span>${p.title||p.text||'Sin texto'}</span></button>`;
@@ -183,7 +185,7 @@ const media=(v,r)=>r.posts.length&&v!=null?v/r.posts.length:null;
 const kpi=(t,v,x)=>html`<div><b>${typeof v==='string'?v:fmt(v)}</b><span>${t}</span>${x||''}</div>`;
 const cambio=v=>v==null?'':html`<p class="small muted">${signo(v)} en el periodo</p>`;
 const contra=v=>v==null?'':html`<p class="small muted">${v>0?'+':''}${pct(v)} frente al periodo anterior</p>`;
-const hechas=(b,d)=>{const m=iso(add(new Date(),-d+1));return S.posts.filter(p=>p.brandId===b.id&&p.status==='publicado'&&p.when>=m).length};
+const hechas=(b,d)=>{const m=iso(add(new Date(),-d+1));return S.posts.filter(p=>p.brandId===b.id&&p.status==='publicado'&&p.when>=m&&!(falta(p)&&Object.values(p.done).every(d=>d.b))).length};
 const porque=(b,n)=>viva(b,n)?'La red todavía no ha entregado seguidores.':PUBL.includes(n)&&EV[n]?`Conecta ${NETS[n].n} para medirla sola, o anota los seguidores a mano.`:`${NETS[n].n} no se mide sola. Anota tus seguidores de vez en cuando y verás la curva.`;
 const accion=(b,n)=>viva(b,n)?'':html`<button data-act="anotar" data-id="${b.id}" data-net="${n}">Anotar seguidores</button>`;
 
@@ -196,10 +198,11 @@ function publico(b,n){const k=`demo|${b.id}|${n}`,d=S.data[k];if(!d)return html`
 
 const V={
 resumen(){
- const bs=S.brand==='*'?S.brands:S.brands.filter(b=>b.id===S.brand),pend=mine(S.posts).filter(due),bad=mine(S.posts).filter(p=>p.status==='error');
+ const bs=S.brand==='*'?S.brands:S.brands.filter(b=>b.id===S.brand),pend=mine(S.posts).filter(due),tt=mine(S.posts).filter(falta),bad=mine(S.posts).filter(p=>p.status==='error');
  const rows=bs.flatMap(b=>medidas(b).map(n=>{if(viva(b,n))loadEvo(b,n);return{b,n,s:stats(b,n,30),k:`evo|${b.id}|${n}`}})),err=rows.map(r=>S.data[r.k]?.e).find(Boolean);
- return html`${escenario()}${pend.length||bad.length||rows.length||err?html`<div class="hoja">
+ return html`${escenario()}${pend.length||tt.length||bad.length||rows.length||err?html`<div class="hoja">
  ${pend.length?html`<section class="aviso"><h2>Te toca publicar</h2><div class="list">${pend.map(p=>html`<div class="item"><div><p class="small muted">${dots(p.nets)}${brand(p.brandId)?.name} · ${hora(p.when)}</p><p class="clip">${p.text}</p></div><button class="pri" data-act="pub" data-id="${p.id}">Publicar</button></div>`)}</div></section>`:''}
+ ${tt.length?html`<section class="aviso"><h2>Publícalas en TikTok</h2><p class="small">El video ya está en tu TikTok como borrador. Ábrelo aquí, copia el texto y publícalo allá.</p><div class="list">${tt.map(postRow)}</div></section>`:''}
  ${bad.length?html`<section><h2>No salieron completas</h2><div class="list">${bad.map(p=>html`<div class="item"><div><p class="clip">${p.title||p.text||'Sin texto'}</p>${Object.entries(p.errs||{}).map(([n,e])=>html`<p class="small err">${NETS[n]?.n}: ${e}</p>`)}</div><button data-act="edit" data-id="${p.id}">Revisar</button></div>`)}</div></section>`:''}
  <section><h2>Tus redes en 30 días</h2>${err?errBox(err,'evo'):''}${rows.length?html`<table class="stack"><thead><tr><th>Cuenta<th class="num">Seguidores<th class="num">Cambio<th class="num">Vistas<th class="num">Interacciones</thead><tbody>${rows.map(({b,n,s,k})=>html`<tr><td><span class="cta">${red(n)}<b>${NETS[n].n}</b> <span class="muted">${b.name}</span></span></td>${S.busy[k]&&!s.ks.length?html`<td class="num muted" colspan="4">Cargando…</td>`:html`<td class="num" data-l="Seguidores">${fmt(s.f)}</td><td class="num" data-l="Cambio">${s.df==null?'sin dato':(s.df>0?'+':'')+fmt(s.df)}</td><td class="num" data-l="Vistas">${fmt(s.v)}</td><td class="num" data-l="Interacciones">${fmt(s.i)}</td>`}</tr>`)}</tbody></table>`:''}</section></div>`:''}`},
 
@@ -209,7 +212,7 @@ calendario(){
  <section>${grid(a,n,wk?null:c.getMonth())}<p class="muted small">Toca un número para crear una publicación ese día. En computador puedes arrastrar una publicación a otro día.</p></section>`},
 
 biblioteca(){
- const q=S.q.toLowerCase(),hit=x=>!q||JSON.stringify(x).toLowerCase().includes(q),ps=mine(S.posts).filter(p=>(S.st?p.status===S.st:p.status!=='publicado')&&hit(p)).sort((a,z)=>(z.up||0)-(a.up||0)),sn=(S.brand==='*'?S.snips:S.snips.filter(s=>!s.brandId||s.brandId===S.brand)).filter(hit);
+ const q=S.q.toLowerCase(),hit=x=>!q||JSON.stringify(x).toLowerCase().includes(q),ps=mine(S.posts).filter(p=>(S.st?p.status===S.st:p.status!=='publicado'||falta(p))&&hit(p)).sort((a,z)=>(z.up||0)-(a.up||0)),sn=(S.brand==='*'?S.snips:S.snips.filter(s=>!s.brandId||s.brandId===S.brand)).filter(hit);
  return html`${head('Ideas y textos',html`<div class="row"><button data-act="new" data-st="idea">Nueva idea</button><button data-act="snip">Guardar un texto</button></div>`)}
  <div class="row"><label class="sr" for="q">Buscar</label><input id="q" type="search" placeholder="Buscar" value="${S.q}"><label class="sr" for="fst">Estado</label><select id="fst"><option value="">Todo lo pendiente</option>${Object.entries(ST).map(([k,v])=>html`<option value="${k}" ${S.st===k?new Raw('selected'):''}>${v}</option>`)}</select></div>
  <div class="two"><section><h2>Publicaciones</h2><div class="list" id="libP">${ps.length?ps.map(postRow):html`${vacio(cur()||S.brands[0],'No hay nada aquí todavía. Guarda una idea suelta o pide un plan completo.',html`<div class="row"><button data-act="new" data-st="idea">Nueva idea</button><a class="btn" href="#crecimiento">Armar un plan</a></div>`)}`}</div></section>
@@ -377,8 +380,8 @@ function preview(){const p=E,b=brand(p.brandId),n=S.pv&&p.nets.includes(S.pv)?S.
  return n?html`<div class="tabs">${p.nets.map(x=>html`<button type="button" data-act="pv" data-n="${x}" aria-pressed="${x===n}">${red(x)}${NETS[x].n}</button>`)}</div><div class="phone ${['REEL','STORY'].includes(p.kind)?'tall':''}" style="--c:${shade(b.color,0)}"><p>${cara(b)}<b>${b.on?.[n]?.n||b.nets?.[n]||b.name}</b></p>${src?isV(f)?html`<video src="${src}" muted controls playsinline></video>`:html`<img src="${src}" alt="">`:f?html`<div class="ph">${f.name}</div>`:html`<div class="ph">${cara(b,'calma')}Sin archivo</div>`}${p.files.length>1?html`<p class="small muted">1 de ${p.files.length}</p>`:''}${p.title&&n==='youtube'?html`<b>${p.title}</b>`:''}<p class="out small">${textFor(p,n)||'Aquí verás tu texto.'}</p></div>`:html`<p class="muted small">Elige una red para ver cómo quedará.</p>`}
 function editor(p){
  E=p;p.files=p.files||[];const b=brand(p.brandId),ns=pickable(b).concat(PUBL.filter(n=>auto(b,n)&&!netsOf(b).includes(n)&&netsOf(b).length)),out=p.status==='publicado',yt=p.done?.youtube;
- open(html`<form id="pf" novalidate><h2 id="dlgT">${out?(p.done?.tiktok?.b?'Enviada':'Publicada'):p.id?'Editar publicación':'Nueva publicación'}</h2>
- ${Object.entries(p.done||{}).map(([n,d])=>html`<p class="note small">${n==='youtube'&&!out?'El video ya está en YouTube con su hora. Los cambios de fecha o texto de ese video se hacen en YouTube Studio.':d.b?'TikTok: el borrador está en tu aplicación. Abre el aviso en TikTok, pega el texto'+(p.ia?', activa allí el reporte de IA':'')+' y publica.':NETS[n].n+': publicada.'} ${d.b&&textFor(p,n)?html`<button type="button" class="lnk" data-act="cpT" data-t="${textFor(p,n)}">Copiar el texto</button>`:''} ${safe(d.u)?html`<a href="${d.u}" target="_blank" rel="noopener">Ver</a>`:''}</p>`)}
+ open(html`<form id="pf" novalidate><h2 id="dlgT">${out?(falta(p)?'Falta publicarla en TikTok':'Publicada'):p.id?'Editar publicación':'Nueva publicación'}</h2>
+ ${Object.entries(p.done||{}).map(([n,d])=>html`<p class="note small">${n==='youtube'&&!out?'El video ya está en YouTube con su hora. Los cambios de fecha o texto de ese video se hacen en YouTube Studio.':d.b?'TikTok: el borrador está en tu aplicación. Abre el aviso en TikTok, pega el texto'+(p.ia?', activa allí el reporte de IA':'')+' y publica.':NETS[n].n+': publicada.'} ${d.b&&textFor(p,n)?html`<button type="button" class="lnk" data-act="cpT" data-t="${textFor(p,n)}">Copiar el texto</button>`:''} ${d.b&&out?html`<button type="button" class="lnk" data-act="done" data-id="${p.id}">Ya la publiqué</button>`:''} ${safe(d.u)?html`<a href="${d.u}" target="_blank" rel="noopener">Ver</a>`:''}</p>`)}
  ${Object.entries(p.errs||{}).map(([n,e])=>html`<p class="note small err">${NETS[n]?.n}: ${e}</p>`)}
  <div class="ed"><div class="edl">
  <div class="g2"><div class="f"><label for="eB">Perfil</label><select id="eB" ${yt?new Raw('disabled'):''}>${opt(S.brands.map(x=>[x.id,x.name]),p.brandId)}</select></div><div class="f"><label for="eK">Formato</label><select id="eK">${opt([['POST','Publicación o carrusel'],['REEL','Reel o video corto'],['STORY','Historia'],['VIDEO','Video largo']],p.kind)}</select></div><div class="f"><label for="eW">Fecha y hora</label><input id="eW" type="datetime-local" value="${p.when||''}"></div></div>
@@ -547,7 +550,7 @@ const A={
  new(d){if(!S.brands.length){location.hash='marcas';return brandDlg()}const w=d.day?d.day+'T10:00':'';editor(blank({when:w,status:d.st||'borrador'}))},
  edit(d){editor(copyP(post(d.id)))},close(){store.set('borrador',null);close()},
  pub(d){publish(post(d.id))},cpNet(d){copy(textFor(post(d.id),d.n))},cp(d){copy(S.snips.find(s=>s.id===d.id).text)},
- async done(d){try{const p=strip(post(d.id));p.status='publicado';p.up=Date.now();await save('posts',d.id,p);if(D.open)close();toast('Marcada como publicada');festeja(brand(p.brandId))}catch(e){fail(e)}},
+ async done(d){try{const p=strip(post(d.id));p.status='publicado';for(const d of Object.values(p.done||{}))delete d.b;p.up=Date.now();await save('posts',d.id,p);if(D.open)close();toast('Marcada como publicada');festeja(brand(p.brandId))}catch(e){fail(e)}},
  eNet(d){read();const i=E.nets.indexOf(d.n);i<0?E.nets.push(d.n):E.nets.splice(i,1);const y=D.scrollTop;editor(E);D.scrollTop=y;$(`[data-act=eNet][data-n=${d.n}]`,D)?.focus({preventScroll:true})},
  eSave(d){saveE(d.st)},eFileDel(d){read();E.files=E.files.filter(f=>f.id!==d.id);editor(E)},dlFile,eSend:askSend,eUndo(){$('#eT').value=E.prev;read();count();msg('Recuperé el texto anterior.')},back(){editor(E)},send(d,b){send(b,d.now)},eNow(){askSend(1)},eAI(d){eAI(d.k)},planPaste,...X,
  eDup(){read();const{id,done,job,errs,at,files,...p}=copyP(E);editor({...p,status:'borrador'});msg('Es una copia. Cambia la fecha y guárdala.')},
