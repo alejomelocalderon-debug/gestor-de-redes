@@ -104,7 +104,11 @@ const guardaLocal=()=>store.set('datos',{...Object.fromEntries(COLS.map(k=>[k,Ob
 async function anota(b,n,f){const id=`${b.id}__${n}`,k=iso(new Date()).replaceAll('-',''),days={...S.hist[id],[k]:{...S.hist[id]?.[k],f}};if(mt)await motor('put',{col:'hist',id,data:{days}});gen++;S.hist={...S.hist,[id]:days};if(!mt)guardaLocal();paint()}
 const save=async(col,id,data,x)=>{id=id||crypto.randomUUID();if(mt)await motor('put',{col,id,data,...x});put1(col,id,data);return id};
 const erase=async(col,id)=>{if(mt)await motor('del',{col,id});put1(col,id,null)};
-async function sync(){if(!mt)return absorb(local());const g=gen,d=await motor('load');if(g===gen){absorb(d);store.set('copia',{u:mt.url,d})}}
+async function sync(){if(!mt)return absorb(local());const g=gen,d=await motor('load');if(g===gen){absorb(d);store.set('copia',{u:mt.url,d});await repone()}}
+// videos que ya llegaron a YouTube y cuya publicación no alcanzó a guardarse: se anotan aquí para no subirlos otra vez
+const subidos=()=>store.get('subidos')||{},subido=(id,y)=>{const s=subidos();if(y)s[id]=y;else delete s[id];store.set('subidos',Object.keys(s).length?s:null)};
+const conYt=p=>{const y=p.id&&!p.done?.youtube&&subidos()[p.id];return y?{...p,done:{...p.done,youtube:y}}:p};
+async function repone(){for(const[id,y]of Object.entries(subidos())){const p=S.posts.find(x=>x.id===id);if(!p||p.done?.youtube){subido(id);continue}if(E?.id===id||Date.now()-y.at<6e4)continue;try{await save('posts',id,strip(conYt(p)));subido(id)}catch{}}}
 const strip=({id,prev,...o})=>JSON.parse(JSON.stringify(o));
 const why=e=>e?.message||'Algo falló. Inténtalo otra vez.';
 const fail=e=>toast('No se guardó. '+why(e));
@@ -441,9 +445,9 @@ async function ytUp(p,b,now){const f=p.files.find(isV),blob=await blobOf(f),tk=a
  return new Promise((ok,no)=>{const x=new XMLHttpRequest;x.open('PUT',r.headers.get('Location'));x.upload.onprogress=e=>msg(`Subiendo a YouTube: ${Math.round(e.loaded/e.total*100)} %. No cierres la página.`);x.onload=()=>{try{if(x.status>=300)throw 0;ok({u:'https://www.youtube.com/watch?v='+JSON.parse(x.responseText).id,at:Date.now()})}catch{no({message:'YouTube no terminó de recibir el video.'})}};x.onerror=()=>no({message:'Se cortó la subida a YouTube. Revisa en YouTube Studio antes de reintentar.'});x.send(blob)})}
 async function send(btn,now){const p=E,b=brand(p.brandId);btn.disabled=true;$('[data-act=back]',D).disabled=true;msg('Guardando…');
  try{p.at=now?Date.now():stamp(p.when,tzOf(b));if(now)p.when=nowIn(tzOf(b));
-  if(p.nets.includes('youtube')&&!p.done?.youtube){p.done={...p.done,youtube:await ytUp(p,b,now)};store.set('borrador',p)}
+  if(p.nets.includes('youtube')&&!p.done?.youtube){p.done={...p.done,youtube:await ytUp(p,b,now)};if(p.id)subido(p.id,p.done.youtube);store.set('borrador',p)}
   p.files=p.files.filter(f=>!f.id.startsWith('mem-'));p.status='programado';p.errs={};p.up=Date.now();
-  p.id=await save('posts',p.id,strip(p),{retry:true});store.set('borrador',null);close();toast(now?'Va en camino. En unos minutos verás aquí el resultado.':'Programada');festeja(b);
+  p.id=await save('posts',p.id,strip(p),{retry:true});subido(p.id);store.set('borrador',null);close();toast(now?'Va en camino. En unos minutos verás aquí el resultado.':'Programada');festeja(b);
   if(now)motor('ya').then(sync).then(paint).catch(e=>toast(why(e)))
  }catch(e){btn.disabled=false;const k=$('[data-act=back]',D);if(k)k.disabled=false;msg(why(e)+(p.done?.youtube?' El video ya quedó en YouTube y no se subirá otra vez.':''),1)}}
 D.addEventListener('cancel',e=>{if($('[data-act=send]:disabled',D))e.preventDefault()});
@@ -548,7 +552,7 @@ const del=async(c,id)=>{try{await erase(c,id);close();toast('Eliminado')}catch(e
 const post=id=>S.posts.find(p=>p.id===id),copyP=p=>JSON.parse(JSON.stringify({alt:{},media:[],nets:[],text:'',kind:'POST',...p}));
 const A={
  new(d){if(!S.brands.length){location.hash='marcas';return brandDlg()}const w=d.day?d.day+'T10:00':'';editor(blank({when:w,status:d.st||'borrador'}))},
- edit(d){editor(copyP(post(d.id)))},close(){store.set('borrador',null);close()},
+ edit(d){editor(copyP(conYt(post(d.id))))},close(){store.set('borrador',null);close()},
  pub(d){publish(post(d.id))},cpNet(d){copy(textFor(post(d.id),d.n))},cp(d){copy(S.snips.find(s=>s.id===d.id).text)},
  async done(d){try{const p=strip(post(d.id));p.status='publicado';for(const d of Object.values(p.done||{}))delete d.b;p.up=Date.now();await save('posts',d.id,p);if(D.open)close();toast('Marcada como publicada');festeja(brand(p.brandId))}catch(e){fail(e)}},
  eNet(d){read();const i=E.nets.indexOf(d.n);i<0?E.nets.push(d.n):E.nets.splice(i,1);const y=D.scrollTop;editor(E);D.scrollTop=y;$(`[data-act=eNet][data-n=${d.n}]`,D)?.focus({preventScroll:true})},
