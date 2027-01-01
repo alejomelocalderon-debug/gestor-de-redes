@@ -706,6 +706,8 @@ const COM = {
     const t = tok_('meta', b); if (!t.ig) return [];
     const yo = gg_(t.ig, t.token, { fields: 'username' }).username, m = c => ({ id: c.id, a: c.username || (c.from || {}).username || '', x: c.text || '', t: c.timestamp, yo: (c.username || (c.from || {}).username) === yo }), o = [];
     (gg_(t.ig + '/media', t.token, { fields: 'caption,permalink,comments.limit(50){id,text,username,from,timestamp,replies.limit(50){id,text,username,from,timestamp}}', limit: 15 }).data || []).forEach(p => ((p.comments || {}).data || []).forEach(c => o.push({ top: c.id, pub: { texto: p.caption || '', enlace: p.permalink }, m: [m(c)].concat(((c.replies || {}).data || []).map(m)) })));
+    // sin el permiso de comentarios, Instagram no dice quién escribe: podría ser la propia cuenta
+    if (o.some(h => h.m.some(x => !x.a))) throw new Error('Falta el permiso de comentarios de Instagram. Renueva el permiso de Facebook.');
     return o;
   },
   facebook: b => {
@@ -768,7 +770,7 @@ function comunidad_(fin) {
     if (Date.now() > fin) return;
     try { comJunta_(s, b, n, COM[n](b)); } catch (x) { (err[b] = err[b] || {})[n] = String(x.message || x); }
   }));
-  Object.keys(s.c).forEach(k => { if (hora_(s.c[k].t) < Date.now() - COM_GUARDA) delete s.c[k]; });
+  Object.keys(s.c).forEach(k => { if (hora_(s.c[k].t) < Date.now() - COM_GUARDA || (s.c[k].net === 'instagram' && !s.c[k].a)) delete s.c[k]; });
   Object.keys(s.hilos).forEach(k => { if (s.hilos[k] < Date.now() - COM_GUARDA) delete s.hilos[k]; });
   const hoy = ymd_(Date.now()); Object.keys(s.n).forEach(k => { if (k.indexOf(hoy)) delete s.n[k]; });
   s.arch = s.arch.slice(-500); s.mios = s.mios.slice(-3000);
