@@ -556,7 +556,9 @@ function dirs_(d) {
 function bandeja_(fin) {
   let d = read_(); const m = dirs_(d), de = {}, ks = Object.keys(d.brands); ks.forEach(b => de[m[b]] = b);
   const q = "mimeType='application/json' and trashed=false and name!='estado.json' and name!='estadisticas.json' and modifiedTime>'" + (getP('bandeja') || '2026-01-01T00:00:00Z') + "' and (" + ks.map(b => "'" + m[b] + "' in parents").join(' or ') + ')';
-  const l = ks.length ? http_(DR + '?' + qs_({ q: q, orderBy: 'modifiedTime', pageSize: 100, fields: 'files(id,name,parents,modifiedTime,size)' }), { headers: mine_() }).files || [] : [];
+  // todas las páginas: si en la hora de margen hay más fichas que una página, leer solo la primera dejaba el lector detenido
+  const l = []; let pg = ks.length ? '' : null;
+  while (pg != null) { const r = http_(DR + '?' + qs_(Object.assign({ q: q, orderBy: 'modifiedTime', pageSize: 1000, fields: 'nextPageToken,files(id,name,parents,modifiedTime,size)' }, pg ? { pageToken: pg } : {})), { headers: mine_() }); l.push.apply(l, r.files || []); pg = r.nextPageToken || null; }
   let ult = '';
   for (let i = 0; i < l.length; i++) {
     const j = l[i], b = de[(j.parents || [])[0]], v = (d.inbox || {})[j.id]; ult = j.modifiedTime;
