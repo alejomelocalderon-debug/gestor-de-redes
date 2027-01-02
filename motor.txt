@@ -68,6 +68,9 @@ const file_ = id => http_(DR + '/' + id + '?alt=media', { headers: mine_(), raw:
 /* ---------- conexiones ---------- */
 const key_ = net => { const k = getP('app:' + net); if (!k) throw new Error('Falta guardar los datos de la aplicación de esta red.'); return k; };
 const tok_ = (net, b) => { const t = getP('tok:' + net + ':' + b); if (!t) throw new Error('Esta red no está conectada en este perfil.'); return t; };
+// Instagram conectado sin página de Facebook; si no, el que viene con la página
+const ig_ = b => getP('tok:ig:' + b) || tok_('meta', b);
+const igus_ = u => (gg_('me/assigned_instagram_accounts', u, { fields: 'id,username', limit: 100 }).data || []).map(x => ({ id: x.id, n: x.username }));
 const form_ = (url, p) => http_(url, { method: 'post', payload: p });
 function ytToken_(b) {
   const k = key_('youtube'), t = tok_('youtube', b);
@@ -114,7 +117,7 @@ function liPagina_(p, job, org) {
 }
 
 const API = {
-  hola: () => ({ v: 7, apps: ['meta', 'youtube', 'linkedin', 'linkedinp', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e'), comunidad: { on: !getP('com:off'), t: getP('com:t'), e: getP('com:e') } }),
+  hola: () => ({ v: 8, apps: ['meta', 'youtube', 'linkedin', 'linkedinp', 'tiktok', 'buffer'].filter(n => getP('app:' + n)).map(n => ({ n: n, id: getP('app:' + n).id, config: getP('app:' + n).config || '', uni: getP('app:' + n).uni || '' })), reloj: ScriptApp.getProjectTriggers().length > 0, visto: getP('visto'), bandeja: getP('bandeja:e'), comunidad: { on: !getP('com:off'), t: getP('com:t'), e: getP('com:e') } }),
   load: () => read_(),
   put: q => mut_(d => {
     if (COLS.indexOf(q.col) < 0) throw new Error('Tipo de dato desconocido.');
@@ -127,18 +130,21 @@ const API = {
     d[q.col][id] = q.data; return id;
   }),
   puts: q => mut_(d => { q.l.forEach(x => { if (COLS.indexOf(x.col) >= 0 && !d[x.col][x.id]) d[x.col][x.id] = x.data; }); return true; }),
-  del: q => { const p = mut_(d => { const o = d[q.col][q.id]; delete d[q.col][q.id]; if (q.col === 'brands') ['meta', 'youtube', 'linkedin', 'tiktok', 'twitter'].forEach(n => setP('tok:' + n + ':' + q.id, null)); return o; }); if (q.col === 'posts' && p) clean_(p); return true; },
-  app: q => { if (!/^\S+$/.test(q.id) || !/^\S+$/.test(q.secret)) throw new Error('Pega el identificador y la clave secreta sin espacios.'); setP('app:' + q.net, { id: q.id, secret: q.secret, config: q.config || '' }); return true; },
+  del: q => { const p = mut_(d => { const o = d[q.col][q.id]; delete d[q.col][q.id]; if (q.col === 'brands') ['meta', 'ig', 'youtube', 'linkedin', 'tiktok', 'twitter'].forEach(n => setP('tok:' + n + ':' + q.id, null)); return o; }); if (q.col === 'posts' && p) clean_(p); return true; },
+  app: q => { if (!/^\S+$/.test(q.id) || !/^\S+$/.test(q.secret)) throw new Error('Pega el identificador y la clave secreta sin espacios.'); setP('app:' + q.net, { id: q.id, secret: q.secret, config: q.config || '', uni: (getP('app:' + q.net) || {}).uni || '' }); return true; },
+  // segunda configuración de Meta: entrar solo con Instagram, sin página de Facebook
+  uni: q => { if (!/^\d{5,}$/.test(q.config || '')) throw new Error('El ID de configuración lleva solo números.'); setP('app:meta', Object.assign(key_('meta'), { uni: q.config })); return true; },
   subir: () => ({ token: ScriptApp.getOAuthToken() }),
   ytoken: q => ytToken_(q.b),
   // cambia el código que devuelve la red por un permiso duradero
   link: q => {
-    const k = key_(q.net), base = { client_id: k.id, client_secret: k.secret, redirect_uri: q.redirect, code: q.code };
+    const k = key_(q.net === 'igu' ? 'meta' : q.net), base = { client_id: k.id, client_secret: k.secret, redirect_uri: q.redirect, code: q.code };
     if (q.net === 'meta') {
       const s = http_(G + 'oauth/access_token?' + qs_(base)).access_token;
       const u = http_(G + 'oauth/access_token?' + qs_({ grant_type: 'fb_exchange_token', client_id: k.id, client_secret: k.secret, fb_exchange_token: s })).access_token;
       setP('meta:user', u); return API.pages();
     }
+    if (q.net === 'igu') { const u = http_(G + 'oauth/access_token?' + qs_(base)).access_token, l = igus_(u); setP('igu:' + q.b, u); return { igs: l }; }
     if (q.net === 'youtube') {
       const t = form_('https://oauth2.googleapis.com/token', Object.assign({ grant_type: 'authorization_code' }, base));
       if (!t.refresh_token) throw new Error('Google no entregó un permiso duradero. Conecta el canal otra vez.');
@@ -172,8 +178,14 @@ const API = {
   choose: q => {
     const p = gg_(q.page, getP('meta:user'), { fields: 'id,name,access_token,instagram_business_account{id,username}' }), ig = p.instagram_business_account;
     if (!p.access_token) throw new Error('Facebook no dio permiso para publicar en esa página.');
-    setP('tok:meta:' + q.b, { page: p.id, token: p.access_token, ig: ig ? ig.id : null });
+    setP('tok:meta:' + q.b, { page: p.id, token: p.access_token, ig: ig ? ig.id : null }); if (ig) setP('tok:ig:' + q.b, null);
     return Object.assign({ facebook: { id: p.id, n: p.name } }, ig ? { instagram: { id: ig.id, n: ig.username } } : {});
+  },
+  igu: q => {
+    const u = getP('igu:' + q.b); if (!u) throw new Error('Entra primero con Instagram.');
+    const c = igus_(u).filter(x => x.id === q.ig)[0]; if (!c) throw new Error('Esa cuenta no está entre las que autorizaste.');
+    setP('tok:ig:' + q.b, { ig: c.id, token: u }); setP('igu:' + q.b, null);
+    return { instagram: { id: c.id, n: c.n, uni: 1 } };
   },
   lipaginas: () => {
     const l = (li_('organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=50').elements || []).map(x => String(x.organization || x.organizationTarget).split(':').pop());
@@ -211,7 +223,7 @@ const API = {
 /* ---------- foto de perfil ---------- */
 // devuelve la imagen misma: las direcciones de las redes vencen y el navegador no puede leerlas
 const CARA = {
-  instagram: b => { const t = tok_('meta', b); return gg_(t.ig, t.token, { fields: 'profile_picture_url' }).profile_picture_url; },
+  instagram: b => { const t = ig_(b); return gg_(t.ig, t.token, { fields: 'profile_picture_url' }).profile_picture_url; },
   facebook: b => { const t = tok_('meta', b), d = gg_(t.page + '/picture', t.token, { redirect: 0, width: 400, height: 400 }).data; return d.is_silhouette ? '' : d.url; },
   youtube: b => { const h = yt_('channels', ytToken_(b), { part: 'snippet', mine: true }).items[0].snippet.thumbnails; return (h.medium || h.high || h.default).url; },
   linkedin: b => tok_('linkedin', b).org ? '' : http_('https://api.linkedin.com/v2/userinfo', { headers: { Authorization: 'Bearer ' + tok_('linkedin', b).token } }).picture,
@@ -258,7 +270,7 @@ function snap_(b, net, n) {
     [['v', 'page_media_view'], ['r', 'page_total_media_view_unique'], ['i', 'page_post_engagements'], ['g', 'page_daily_follows_unique'], ['p', 'page_daily_unfollows_unique']].forEach(m =>
       try_(() => gg_(t.page + '/insights', t.token, { metric: m[1], period: 'day', since: now - Math.max(n, 3) * S, until: now }).data[0].values.forEach(v => { if (typeof v.value === 'number') { const x = {}; x[m[0]] = v.value; put(cierre_(v), x); } })));
   } else if (net === 'instagram') {
-    const t = tok_('meta', b), ins = x => gg_(t.ig + '/insights', t.token, Object.assign({ period: 'day' }, x)).data, cero = Math.floor((now - 5 * 3600) / S) * S + 5 * 3600;
+    const t = ig_(b), ins = x => gg_(t.ig + '/insights', t.token, Object.assign({ period: 'day' }, x)).data, cero = Math.floor((now - 5 * 3600) / S) * S + 5 * 3600;
     put(hoy, { f: gg_(t.ig, t.token, { fields: 'followers_count' }).followers_count });
     try_(() => ins({ metric: 'reach', since: now - Math.min(n, 29) * S, until: now })[0].values.forEach(v => put(cierre_(v), { r: v.value })));
     for (let i = 0; i < Math.min(n, 7); i++) {
@@ -274,7 +286,7 @@ function snap_(b, net, n) {
 function demo_(b, net) {
   const L = l => l.filter(x => x.v > 0).sort((a, z) => z.v - a.v).slice(0, 45), O = { paises: [], ciudades: [], edades: [], genero: [] };
   if (net === 'instagram') {
-    const t = tok_('meta', b);
+    const t = ig_(b);
     [['paises', 'country'], ['ciudades', 'city'], ['edades', 'age'], ['genero', 'gender']].forEach(d => {
       const ask = x => gg_(t.ig + '/insights', t.token, Object.assign({ metric: 'follower_demographics', period: 'lifetime', metric_type: 'total_value', breakdown: d[1] }, x)).data[0].total_value.breakdowns[0].results.map(r => ({ n: r.dimension_values[0], v: r.value }));
       O[d[0]] = L(try_(() => ask({}), null) || try_(() => ask({ timeframe: 'this_month' }), []));
@@ -294,7 +306,7 @@ const ytVids_ = (tk, list) => {
 };
 function cont_(b, net) {
   if (net === 'youtube') return ytVids_(ytToken_(b), tok_('youtube', b).up);
-  const t = tok_('meta', b);
+  const t = net === 'instagram' ? ig_(b) : tok_('meta', b);
   const dato = p => { const m = {}; ((p.insights || {}).data || []).forEach(x => m[x.name] = x.values[0].value); return k => m[k] == null ? null : m[k]; };
   // prueba primero con todas las estadísticas y, si la red rechaza alguna, con menos
   const pide = (path, sets) => { let e; for (let i = 0; i < sets.length; i++) try { return gg_(path, t.token, { fields: sets[i], limit: 25 }).data || []; } catch (x) { e = x; } throw e; };
@@ -317,7 +329,7 @@ function cont_(b, net) {
 function rival_(b, net, h) {
   if (net === 'instagram') {
     if (!/^[\w.]+$/.test(h)) throw new Error('El usuario de Instagram no es válido.');
-    const t = tok_('meta', b), x = gg_(t.ig, t.token, { fields: 'business_discovery.username(' + h + '){followers_count,media_count,media.limit(25){caption,like_count,comments_count,permalink,timestamp}}' }).business_discovery;
+    const t = ig_(b), x = gg_(t.ig, t.token, { fields: 'business_discovery.username(' + h + '){followers_count,media_count,media.limit(25){caption,like_count,comments_count,permalink,timestamp}}' }).business_discovery;
     return { f: x.followers_count, p: x.media_count, posts: ((x.media || {}).data || []).map(p => ({ d: p.timestamp, t: p.caption || '', u: p.permalink, l: p.like_count == null ? null : p.like_count, c: p.comments_count || 0 })) };
   }
   if (net === 'youtube') {
@@ -371,6 +383,7 @@ function one_(id, fin) {
 function clean_(p) { (p.files || []).concat(p.cover || []).forEach(f => { try { http_(DR + '/' + f.id, { method: 'delete', headers: mine_() }); } catch (x) { } }); }
 const text_ = (p, n) => (p.alt && p.alt[n]) || p.text || '';
 const isVid_ = f => /^video\//.test(f.type);
+const anfitrion_ = () => { const t = Object.keys(read_().brands).map(b => getP('tok:meta:' + b)).filter(x => x && x.page)[0]; if (!t) throw new Error('Para publicar imágenes en Instagram hace falta tener conectada al menos una página de Facebook.'); return t; };
 const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
 
 const SIN_IA = { facebook: 'Facebook solo deja poner la etiqueta de IA en un REEL. Deja Facebook en otra ficha o publícala allí a mano.', historia: 'No hay forma confirmada de poner la etiqueta de IA en una historia. Publícala a mano.', linkedin: 'Desde aquí no se puede poner la etiqueta de IA en LinkedIn. Publícala allí a mano.', twitter: 'Desde aquí no se puede poner la etiqueta de IA en X. Publícala allí a mano.' };
@@ -404,11 +417,12 @@ const PUB = {
   },
   instagram: (p, job) => {
     if (p.ia && p.kind === 'STORY') throw new Error(SIN_IA.historia);
-    const t = tok_('meta', p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let c = job && job.c;
+    const t = ig_(p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let c = job && job.c;
     if (!t.ig) throw new Error('La página de Facebook no tiene un Instagram profesional vinculado.');
     const make = o => gp_(t.ig + '/media', t.token, p.ia && !o.is_carousel_item ? Object.assign({ is_ai_generated: 'true' }, o) : o);
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
-    const img = f => gg_(photo_(t, f), t.token, { fields: 'images' }).images[0].source;
+    // sin página propia, la copia temporal y oculta la guarda otra de tus páginas
+    const img = f => { const a = t.page ? t : anfitrion_(); return gg_(photo_(a, f), a.token, { fields: 'images' }).images[0].source; };
     const vid = (f, o) => { const x = make(Object.assign({ upload_type: 'resumable' }, o)), b = file_(f.id); http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.getBytes().length) }, payload: b.getBytes() }); return x.id; };
     if (!c) {
       if (fs.length > 1) c = make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') }).id;
@@ -658,7 +672,7 @@ function une_(f, dir, w, fin, grande) {
 const deja_ = (id, name, dir, s) => { if (!id) return mk_({ name: name, mimeType: 'application/json', parents: [dir] }, s); http_(DU + '/' + id + '?uploadType=media', { method: 'patch', contentType: 'application/json', headers: mine_(), payload: s }); return id; };
 // a qué horas está conectado el público de Instagram: promedio por día y hora, en la hora local del perfil
 function horas_(b, tz) {
-  const t = tok_('meta', b), now = Math.floor(Date.now() / 1000), H = {};
+  const t = ig_(b), now = Math.floor(Date.now() / 1000), H = {};
   (gg_(t.ig + '/insights', t.token, { metric: 'online_followers', period: 'lifetime', since: now - 29 * 86400, until: now }).data[0] || { values: [] }).values.forEach(v => Object.keys(v.value || {}).forEach(h => {
     // Instagram cuenta las horas del día en la zona de California, desde el inicio de cada día (end_time menos 24 h)
     const x = new Date(new Date(v.end_time).getTime() - 864e5 + h * 36e5), k = Utilities.formatDate(x, tz, 'u') + ' ' + Utilities.formatDate(x, tz, 'HH'); (H[k] = H[k] || []).push(v.value[h]);
@@ -703,7 +717,7 @@ const comWrite_ = s => setP('com:db', deja_(getP('com:db'), 'Gestor de redes (co
 // cada lector entrega hilos: {top: comentario que se responde, pub, m: [{id, a: autor, x: texto, t: hora, yo}]}
 const COM = {
   instagram: b => {
-    const t = tok_('meta', b); if (!t.ig) return [];
+    const t = ig_(b); if (!t.ig) return [];
     const yo = gg_(t.ig, t.token, { fields: 'username' }).username, m = c => ({ id: c.id, a: c.username || (c.from || {}).username || '', x: c.text || '', t: c.timestamp, yo: (c.username || (c.from || {}).username) === yo }), o = [];
     (gg_(t.ig + '/media', t.token, { fields: 'caption,permalink,comments.limit(50){id,text,username,from,timestamp,replies.limit(50){id,text,username,from,timestamp}}', limit: 15 }).data || []).forEach(p => ((p.comments || {}).data || []).forEach(c => o.push({ top: c.id, pub: { texto: p.caption || '', enlace: p.permalink }, m: [m(c)].concat(((c.replies || {}).data || []).map(m)) })));
     // sin el permiso de comentarios, Instagram no dice quién escribe: podría ser la propia cuenta
@@ -721,7 +735,7 @@ const COM = {
   }
 };
 const COM_ENVIA = {
-  instagram: (b, c, x) => gp_(c.top + '/replies', tok_('meta', b).token, { message: (c.id !== c.top && c.a && x.indexOf('@' + c.a) < 0 ? '@' + c.a + ' ' : '') + x }).id,
+  instagram: (b, c, x) => gp_(c.top + '/replies', ig_(b).token, { message: (c.id !== c.top && c.a && x.indexOf('@' + c.a) < 0 ? '@' + c.a + ' ' : '') + x }).id,
   facebook: (b, c, x) => gp_(c.top + '/comments', tok_('meta', b).token, { message: x }).id,
   youtube: (b, c, x) => http_(YT + 'comments?part=snippet', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ytToken_(b) }, payload: JSON.stringify({ snippet: { parentId: c.top, textOriginal: x } }) }).id
 };
