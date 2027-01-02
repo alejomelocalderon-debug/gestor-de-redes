@@ -390,8 +390,8 @@ const SIN_IA = { facebook: 'Facebook solo deja poner la etiqueta de IA en un REE
 function reelfb_(t, f, texto, titulo, job) {
   let id = job && job.v;
   if (!id) {
-    const s = gp_(t.page + '/video_reels', t.token, { upload_phase: 'start' }), b = file_(f.id).getBytes(); id = s.video_id;
-    http_(s.upload_url, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.length) }, payload: b });
+    const s = gp_(t.page + '/video_reels', t.token, { upload_phase: 'start' }), b = file_(f.id); id = s.video_id;
+    http_(s.upload_url, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(f.size) }, payload: b });
     gp_(t.page + '/video_reels', t.token, Object.assign({ upload_phase: 'finish', video_id: id, video_state: 'PUBLISHED', description: texto, is_ai_generated: 'true' }, titulo ? { title: titulo } : {}));
   }
   for (let i = 0; i < 4; i++) {
@@ -423,11 +423,12 @@ const PUB = {
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
     // sin página propia, la copia temporal y oculta la guarda otra de tus páginas
     const img = f => { const a = t.page ? t : anfitrion_(); return gg_(photo_(a, f), a.token, { fields: 'images' }).images[0].source; };
-    const sube = (x, k, b) => http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + k, offset: '0', file_size: String(b.length) }, payload: b });
+    // el archivo va entero, sin convertirlo en lista de números: con más de 40 MB se agota la memoria
+    const sube = (x, k, f) => http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + k, offset: '0', file_size: String(f.size) }, payload: file_(f.id) });
     // primero el envío directo; si Instagram lo rechaza, toma el video de una copia oculta en Facebook
     const vid = (f, o) => {
       let e1;
-      try { const x = make(Object.assign({ upload_type: 'resumable' }, o)); sube(x, t.token, file_(f.id).getBytes()); return x.id; } catch (x) { e1 = String(x.message || x); console.warn('Instagram, envío directo: ' + e1); }
+      try { const x = make(Object.assign({ upload_type: 'resumable' }, o)); sube(x, t.token, f); return x.id; } catch (x) { e1 = String(x.message || x); console.warn('Instagram, envío directo: ' + e1); }
       const a = t.page ? t : anfitrion_();
       try {
         h = gp_(a.page + '/videos', a.token, { published: 'false', source: file_(f.id) }).id;
@@ -444,9 +445,9 @@ const PUB = {
       else c = make(Object.assign({ image_url: img(fs[0]) }, st ? { media_type: 'STORIES' } : { caption: cap })).id;
     }
     for (let i = 0; i < 6; i++) {
-      const s = gg_(c, t.token, { fields: 'status_code' }).status_code;
+      const e = gg_(c, t.token, { fields: 'status_code,status' }), s = e.status_code;
       if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } quita(); return { u: u }; }
-      if (s === 'ERROR' || s === 'EXPIRED') { quita(); throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración.'); }
+      if (s === 'ERROR' || s === 'EXPIRED') { quita(); throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración. ' + String(e.status || '').slice(0, 120)); }
       Utilities.sleep(8000);
     }
     return { wait: h ? { c: c, h: h } : { c: c } };
@@ -459,7 +460,7 @@ const PUB = {
     const post = (u, b) => http_('https://api.linkedin.com/v2/' + u, { method: 'post', contentType: 'application/json', headers: H, payload: JSON.stringify(b) });
     const as = job ? job.a : (p.files || []).map(f => {
       const v = post('assets?action=registerUpload', { registerUploadRequest: { recipes: ['urn:li:digitalmediaRecipe:feedshare-' + (vid ? 'video' : 'image')], owner: me, serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }] } }).value;
-      http_(v.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl, { method: 'put', contentType: vid ? 'application/octet-stream' : f.type, headers: { Authorization: H.Authorization }, payload: file_(f.id).getBytes(), raw: true });
+      http_(v.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'].uploadUrl, { method: 'put', contentType: vid ? 'application/octet-stream' : f.type, headers: { Authorization: H.Authorization }, payload: file_(f.id), raw: true });
       return v.asset;
     });
     // LinkedIn tarda en preparar un video: se espera a que esté listo antes de publicarlo
