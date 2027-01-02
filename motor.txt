@@ -37,7 +37,7 @@ function http_(url, o) {
   if (o.raw && code < 300) return r;
   let j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (x) { }
   if (code >= 300 || j.error) {
-    const m = j.error_description || (j.error && (j.error.error_user_msg || j.error.message)) || j.message || (typeof j.error === 'string' ? j.error : '') || 'La red respondió con el código ' + code;
+    const m = j.error_description || (j.error && (j.error.error_user_msg || j.error.message)) || j.message || (typeof j.error === 'string' ? j.error : '') || (j.debug_info && (j.debug_info.message || j.debug_info.type)) || 'La red respondió con el código ' + code;
     throw new Error(String(m).slice(0, 300));
   }
   return j;
@@ -423,7 +423,21 @@ const PUB = {
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
     // sin página propia, la copia temporal y oculta la guarda otra de tus páginas
     const img = f => { const a = t.page ? t : anfitrion_(); return gg_(photo_(a, f), a.token, { fields: 'images' }).images[0].source; };
-    const vid = (f, o) => { const x = make(Object.assign({ upload_type: 'resumable' }, o)), b = file_(f.id); http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(b.getBytes().length) }, payload: b.getBytes() }); return x.id; };
+    const sube = (x, k, b) => http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + k, offset: '0', file_size: String(b.length) }, payload: b });
+    // primero el envío directo; si Instagram lo rechaza, toma el video de una copia oculta en Facebook
+    const vid = (f, o) => {
+      let e1;
+      try { const x = make(Object.assign({ upload_type: 'resumable' }, o)); sube(x, t.token, file_(f.id).getBytes()); return x.id; } catch (x) { e1 = String(x.message || x); console.warn('Instagram, envío directo: ' + e1); }
+      const a = t.page ? t : anfitrion_();
+      try {
+        h = gp_(a.page + '/videos', a.token, { published: 'false', source: file_(f.id) }).id;
+        let u = ''; for (let i = 0; i < 8 && !u; i++) { Utilities.sleep(5000); u = gg_(h, a.token, { fields: 'source' }).source; }
+        if (!u) throw new Error('la copia en Facebook no estuvo lista');
+        return make(Object.assign({ video_url: u }, o)).id;
+      } catch (x) { quita(); throw new Error('Instagram no recibió el video: ' + e1 + ' / ' + String(x.message || x)); }
+    };
+    let h = job && job.h;
+    const quita = () => { if (h) try_(() => http_(G + h + '?' + qs_({ access_token: (t.page ? t : anfitrion_()).token }), { method: 'delete' })); h = null; };
     if (!c) {
       if (fs.length > 1) c = make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') }).id;
       else if (isVid_(fs[0])) c = vid(fs[0], st ? { media_type: 'STORIES' } : Object.assign({ media_type: 'REELS', caption: cap }, p.cover ? { cover_url: img(p.cover) } : {}));
@@ -431,11 +445,11 @@ const PUB = {
     }
     for (let i = 0; i < 6; i++) {
       const s = gg_(c, t.token, { fields: 'status_code' }).status_code;
-      if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } return { u: u }; }
-      if (s === 'ERROR' || s === 'EXPIRED') throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración.');
+      if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } quita(); return { u: u }; }
+      if (s === 'ERROR' || s === 'EXPIRED') { quita(); throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración.'); }
       Utilities.sleep(8000);
     }
-    return { wait: { c: c } };
+    return { wait: h ? { c: c, h: h } : { c: c } };
   },
   linkedin: (p, job) => {
     if (p.ia) throw new Error(SIN_IA.linkedin);
