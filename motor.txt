@@ -387,12 +387,33 @@ const anfitrion_ = () => { const t = Object.keys(read_().brands).map(b => getP('
 const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
 
 const SIN_IA = { facebook: 'Facebook solo deja poner la etiqueta de IA en un REEL. Deja Facebook en otra ficha o publícala allí a mano.', historia: 'No hay forma confirmada de poner la etiqueta de IA en una historia. Publícala a mano.', linkedin: 'Desde aquí no se puede poner la etiqueta de IA en LinkedIn. Publícala allí a mano.', twitter: 'Desde aquí no se puede poner la etiqueta de IA en X. Publícala allí a mano.' };
+// Meta rechaza de un solo envío los videos de más de unos 10 MB: van por partes. Cada parte puede caer en
+// un servidor que no conoce la anterior (412), así que se repite. Devuelve true cuando ya se envió todo.
+const PARTE = 8388608;
+function partes_(w, tk, f, ms) {
+  const T = Date.now() + ms; let b = null;
+  while (w.a < f.size) {
+    if (Date.now() > T) return false;
+    const z = Math.min(f.size, w.a + PARTE) - 1;
+    b = b || http_(DR + '/' + f.id + '?alt=media', { headers: Object.assign({ Range: 'bytes=' + w.a + '-' + z }, mine_()), raw: true }).getBlob();
+    const r = UrlFetchApp.fetch(w.i, { muteHttpExceptions: true, method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + tk, offset: String(w.a), file_size: String(f.size) }, payload: b });
+    const c = r.getResponseCode(), y = r.getContentText(), m = y.match(/accepted offset: (\d+)/);
+    // en la última parte puede responder «Request processing failed» y aun así haberlo recibido: decide el estado
+    if (c < 300 || (c === 400 && z + 1 === f.size && /Request processing failed/.test(y))) { w.a = c === 200 ? f.size : z + 1; b = null; }
+    else if (c === 412) { if (m && +m[1] > 0 && +m[1] !== w.a) { w.a = +m[1]; b = null; } Utilities.sleep(1000); }
+    else if (c >= 500 || c === 429) Utilities.sleep(4000);
+    else { const d = (try_(() => JSON.parse(y), {}) || {}).debug_info || {}; throw new Error('Meta no recibió el video: ' + String(d.message || 'código ' + c).slice(0, 200)); }
+  }
+  return true;
+}
 function reelfb_(t, f, texto, titulo, job) {
-  let id = job && job.v;
-  if (!id) {
-    const s = gp_(t.page + '/video_reels', t.token, { upload_phase: 'start' }), b = file_(f.id); id = s.video_id;
-    http_(s.upload_url, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + t.token, offset: '0', file_size: String(f.size) }, payload: b });
+  let w = job;
+  if (!w) { const s = gp_(t.page + '/video_reels', t.token, { upload_phase: 'start' }); w = { v: s.video_id, i: s.upload_url, a: 0, n: 0 }; }
+  const id = w.v;
+  if (w.i) {
+    if (!partes_(w, t.token, f, 60000)) { if (++w.n > 12) throw new Error('Facebook no terminó de recibir el reel.'); return { wait: w }; }
     gp_(t.page + '/video_reels', t.token, Object.assign({ upload_phase: 'finish', video_id: id, video_state: 'PUBLISHED', description: texto, is_ai_generated: 'true' }, titulo ? { title: titulo } : {}));
+    w = { v: id, n: 0 };
   }
   for (let i = 0; i < 4; i++) {
     const s = try_(() => gg_(id, t.token, { fields: 'status' }).status, null) || {};
@@ -400,7 +421,7 @@ function reelfb_(t, f, texto, titulo, job) {
     if (s.video_status === 'ready' || (s.publishing_phase || {}).status === 'complete') return { u: 'https://www.facebook.com/reel/' + id };
     Utilities.sleep(5000);
   }
-  const n = ((job && job.n) || 0) + 1;
+  const n = (w.n || 0) + 1;
   if (n > 12) throw new Error('Facebook lleva más de una hora procesando el reel. Mira en la página si salió antes de reintentar.');
   return { wait: { v: id, n: n } };
 }
@@ -417,40 +438,31 @@ const PUB = {
   },
   instagram: (p, job) => {
     if (p.ia && p.kind === 'STORY') throw new Error(SIN_IA.historia);
-    const t = ig_(p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let c = job && job.c;
+    const t = ig_(p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let j = job || {};
     if (!t.ig) throw new Error('La página de Facebook no tiene un Instagram profesional vinculado.');
     const make = o => gp_(t.ig + '/media', t.token, p.ia && !o.is_carousel_item ? Object.assign({ is_ai_generated: 'true' }, o) : o);
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
     // sin página propia, la copia temporal y oculta la guarda otra de tus páginas
     const img = f => { const a = t.page ? t : anfitrion_(); return gg_(photo_(a, f), a.token, { fields: 'images' }).images[0].source; };
-    // el archivo va entero, sin convertirlo en lista de números: con más de 40 MB se agota la memoria
-    const sube = (x, k, f) => http_(x.uri, { method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + k, offset: '0', file_size: String(f.size) }, payload: file_(f.id) });
-    // primero el envío directo; si Instagram lo rechaza, toma el video de una copia oculta en Facebook
-    const vid = (f, o) => {
-      let e1;
-      try { const x = make(Object.assign({ upload_type: 'resumable' }, o)); sube(x, t.token, f); return x.id; } catch (x) { e1 = String(x.message || x); console.warn('Instagram, envío directo: ' + e1); }
-      const a = t.page ? t : anfitrion_();
-      try {
-        h = gp_(a.page + '/videos', a.token, { published: 'false', source: file_(f.id) }).id;
-        let u = ''; for (let i = 0; i < 8 && !u; i++) { Utilities.sleep(5000); u = gg_(h, a.token, { fields: 'source' }).source; }
-        if (!u) throw new Error('la copia en Facebook no estuvo lista');
-        return make(Object.assign({ video_url: u }, o)).id;
-      } catch (x) { quita(); throw new Error('Instagram no recibió el video: ' + e1 + ' / ' + String(x.message || x)); }
-    };
-    let h = job && job.h;
-    const quita = () => { if (h) try_(() => http_(G + h + '?' + qs_({ access_token: (t.page ? t : anfitrion_()).token }), { method: 'delete' })); h = null; };
-    if (!c) {
-      if (fs.length > 1) c = make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') }).id;
-      else if (isVid_(fs[0])) c = vid(fs[0], st ? { media_type: 'STORIES' } : Object.assign({ media_type: 'REELS', caption: cap }, p.cover ? { cover_url: img(p.cover) } : {}));
-      else c = make(Object.assign({ image_url: img(fs[0]) }, st ? { media_type: 'STORIES' } : { caption: cap })).id;
+    if (!j.c) {
+      const v = j.v || 0, x = fs.length > 1 ? make({ media_type: 'CAROUSEL', caption: cap, children: fs.map(f => make({ image_url: img(f), is_carousel_item: 'true' }).id).join(',') })
+        : isVid_(fs[0]) ? make(Object.assign({ upload_type: 'resumable' }, st ? { media_type: 'STORIES' } : Object.assign({ media_type: 'REELS', caption: cap }, p.cover ? { cover_url: img(p.cover) } : {})))
+          : make(Object.assign({ image_url: img(fs[0]) }, st ? { media_type: 'STORIES' } : { caption: cap }));
+      j = { c: x.id, v: v, n: 0 }; if (fs.length === 1 && isVid_(fs[0])) { j.i = x.uri; j.a = 0; }
     }
-    for (let i = 0; i < 6; i++) {
-      const e = gg_(c, t.token, { fields: 'status_code,status' }), s = e.status_code;
-      if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } quita(); return { u: u }; }
-      if (s === 'ERROR' || s === 'EXPIRED') { quita(); throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración. ' + String(e.status || '').slice(0, 120)); }
+    // nada se ve en Instagram hasta media_publish: si el envío no cuaja, se empieza otra vez sin repetir la publicación
+    const otra = m => { if (j.v >= 2) throw new Error(m); return { wait: { v: j.v + 1 } }; };
+    if (j.i) {
+      if (!partes_(j, t.token, fs[0], 60000)) return ++j.n > 12 ? otra('Instagram no terminó de recibir el video.') : { wait: j };
+      delete j.i; delete j.a; j.n = 0;
+    }
+    for (let i = 0; i < 4; i++) {
+      const e = gg_(j.c, t.token, { fields: 'status_code,status' }), s = e.status_code;
+      if (s === 'FINISHED') { const id = gp_(t.ig + '/media_publish', t.token, { creation_id: j.c }).id; let u = ''; try { u = gg_(id, t.token, { fields: 'permalink' }).permalink; } catch (x) { } return { u: u }; }
+      if (s === 'ERROR' || s === 'EXPIRED') throw new Error('Instagram no pudo procesar el archivo. Revisa su formato y duración. ' + String(e.status || '').slice(0, 120));
       Utilities.sleep(8000);
     }
-    return { wait: h ? { c: c, h: h } : { c: c } };
+    return ++j.n > 3 ? otra('Instagram no terminó de procesar el video.') : { wait: j };
   },
   linkedin: (p, job) => {
     if (p.ia) throw new Error(SIN_IA.linkedin);
