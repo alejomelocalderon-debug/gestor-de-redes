@@ -453,7 +453,8 @@ const PUB = {
   },
   instagram: (p, job) => {
     if (p.ia && p.kind === 'STORY') throw new Error(SIN_IA.historia);
-    const t = ig_(p.brandId), fs = p.files || [], cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let j = job || {};
+    // un video de más de unos dos minutos no alcanza a procesarse: puede traer una copia liviana (f.ig) solo para Instagram
+    const t = ig_(p.brandId), fs = (p.files || []).map(f => f.ig ? Object.assign({}, f, f.ig) : f), cap = text_(p, 'instagram'), st = p.kind === 'STORY'; let j = job || {};
     if (!t.ig) throw new Error('La página de Facebook no tiene un Instagram profesional vinculado.');
     const make = o => gp_(t.ig + '/media', t.token, p.ia && !o.is_carousel_item ? Object.assign({ is_ai_generated: 'true' }, o) : o);
     // Instagram pide una dirección para cada imagen: se usa la copia privada que guarda Facebook
