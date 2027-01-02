@@ -467,9 +467,9 @@ const PUB = {
       j = { c: x.id, v: v, n: 0 }; if (fs.length === 1 && isVid_(fs[0])) { j.i = x.uri; j.a = 0; }
     }
     // nada se ve en Instagram hasta media_publish: si el envío no cuaja, se empieza otra vez sin repetir la publicación
-    const otra = m => { if (j.v >= 2) throw new Error(m); return { wait: { v: j.v + 1 } }; };
+    const otra = m => { if (j.v >= 5) throw new Error(m); return { wait: { v: j.v + 1 } }; };
     if (j.i) {
-      if (!entero_(j, t.token, fs[0])) return ++j.n > (fs[0].size > 48e6 ? 12 : 2) ? otra('Instagram no terminó de recibir el video.') : { wait: j };
+      if (!entero_(j, t.token, fs[0])) return ++j.n > (fs[0].size > 48e6 ? 12 : 1) ? otra('Instagram no terminó de recibir el video.') : { wait: j };
       delete j.i; delete j.a; j.n = 0;
     }
     for (let i = 0; i < 4; i++) {
