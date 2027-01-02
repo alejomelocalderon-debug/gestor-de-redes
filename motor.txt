@@ -387,7 +387,7 @@ const anfitrion_ = () => { const t = Object.keys(read_().brands).map(b => getP('
 const photo_ = (t, f) => gp_(t.page + '/photos', t.token, { published: 'false', temporary: 'true', source: file_(f.id) }).id;
 
 const SIN_IA = { facebook: 'Facebook solo deja poner la etiqueta de IA en un REEL. Deja Facebook en otra ficha o publícala allí a mano.', historia: 'No hay forma confirmada de poner la etiqueta de IA en una historia. Publícala a mano.', linkedin: 'Desde aquí no se puede poner la etiqueta de IA en LinkedIn. Publícala allí a mano.', twitter: 'Desde aquí no se puede poner la etiqueta de IA en X. Publícala allí a mano.' };
-// Meta rechaza de un solo envío los videos de más de unos 10 MB: van por partes. Cada parte puede caer en
+// Los reels de Facebook van por partes. Cada parte puede caer en
 // un servidor que no conoce la anterior (412), así que se repite. Devuelve true cuando ya se envió todo.
 const PARTE = 8388608;
 function partes_(w, tk, f, ms) {
@@ -405,6 +405,21 @@ function partes_(w, tk, f, ms) {
     else { const d = (try_(() => JSON.parse(y), {}) || {}).debug_info || {}; throw new Error('Meta no recibió el video: ' + String(d.message || 'código ' + c).slice(0, 200)); }
   }
   return true;
+}
+// Instagram suele responder «Request processing failed» al primer envío de un video de más de unos 10 MB y
+// terminarlo cuando se le repite entero: se insiste en el mismo envío y quien decide es el estado. true = recibido.
+function entero_(j, tk, f) {
+  if (f.size > 48e6) return partes_(j, tk, f, 60000);
+  const b = http_(DR + '/' + f.id + '?alt=media', { headers: mine_(), raw: true }).getBlob();
+  for (let i = 0; i < 2; i++) {
+    const r = UrlFetchApp.fetch(j.i, { muteHttpExceptions: true, method: 'post', contentType: 'application/octet-stream', headers: { Authorization: 'OAuth ' + tk, offset: '0', file_size: String(f.size) }, payload: b }), c = r.getResponseCode(), y = r.getContentText();
+    if (c < 300) return true;
+    if (c < 500 && c !== 429 && c !== 412 && !/Request processing failed/.test(y)) { const d = (try_(() => JSON.parse(y), {}) || {}).debug_info || {}; throw new Error('Meta no recibió el video: ' + String(d.message || 'código ' + c).slice(0, 200)); }
+    Utilities.sleep(3000);
+    const s = try_(() => gg_(j.c, tk, { fields: 'status_code' }).status_code, '');
+    if (s && s !== 'IN_PROGRESS') return true;
+  }
+  return false;
 }
 function reelfb_(t, f, texto, titulo, job) {
   let w = job;
@@ -453,7 +468,7 @@ const PUB = {
     // nada se ve en Instagram hasta media_publish: si el envío no cuaja, se empieza otra vez sin repetir la publicación
     const otra = m => { if (j.v >= 2) throw new Error(m); return { wait: { v: j.v + 1 } }; };
     if (j.i) {
-      if (!partes_(j, t.token, fs[0], 60000)) return ++j.n > 12 ? otra('Instagram no terminó de recibir el video.') : { wait: j };
+      if (!entero_(j, t.token, fs[0])) return ++j.n > (fs[0].size > 48e6 ? 12 : 2) ? otra('Instagram no terminó de recibir el video.') : { wait: j };
       delete j.i; delete j.a; j.n = 0;
     }
     for (let i = 0; i < 4; i++) {
